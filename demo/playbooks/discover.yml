@@ -1,0 +1,40 @@
+---
+# Read-only PQC discovery. No Vault credential.
+#
+# Optional extra vars:
+#   pqc_write_cff: true    normalize to CFF on the controller
+#   pqc_write_cbom: true   return a CBOM in the job output
+#   pqc_write_html_report: true
+
+- name: PQC discovery
+  hosts: all
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: pqc.ansible.crypto_posture_snapshot
+      vars:
+        pqc_write_html_report: "{{ pqc_write_html_report | default(false) | bool }}"
+        pqc_write_cbom: "{{ pqc_write_cbom | default(false) | bool }}"
+
+- name: Normalize and build CBOM on the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Normalize crypto posture per host
+      pqc.ansible.normalize_pqc:
+        crypto_report: "{{ hostvars[item].pqc_crypto_report }}"
+      loop: "{{ groups['all'] | reject('match', '^localhost$') | list }}"
+      when:
+        - pqc_write_cff | default(false) | bool
+        - hostvars[item].pqc_crypto_report is defined
+
+    - name: Generate CBOM per host
+      pqc.ansible.generate_cbom:
+        crypto_report: "{{ hostvars[item].pqc_crypto_report }}"
+      loop: "{{ groups['all'] | reject('match', '^localhost$') | list }}"
+      when:
+        - pqc_write_cbom | default(false) | bool
+        - hostvars[item].pqc_crypto_report is defined

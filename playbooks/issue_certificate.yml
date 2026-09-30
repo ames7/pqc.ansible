@@ -1,0 +1,35 @@
+---
+# Issue one classical certificate from Vault to explicit paths.
+#
+# This does not change PQC certificate findings. Vault PKI issues
+# classical keys (EC by default in vault_pki_setup).
+#
+# Required extra vars:
+#   vault_addr
+#   vault_token
+#   vault_cert_common_name
+#
+# Paths default to vault_cert_dest_cert and vault_cert_dest_key.
+
+- name: Issue a classical certificate from Vault
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Require Vault address, token, and certificate common name
+      ansible.builtin.assert:
+        that:
+          - vault_addr is defined
+          - vault_addr | length > 0
+          - vault_token is defined
+          - vault_token | length > 0
+          - vault_cert_common_name is defined
+          - vault_cert_common_name | length > 0
+        fail_msg: >-
+          Set vault_addr, vault_token, and vault_cert_common_name.
+          This playbook issues a classical certificate and does not
+          mark the host PQC-ready.
+
+  roles:
+    - role: pqc.ansible.vault_issue_cert

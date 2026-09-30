@@ -1,0 +1,78 @@
+=========================
+pqc.ansible Release Notes
+=========================
+
+.. contents:: Topics
+
+Unreleased
+==========
+
+Minor Changes
+--------------
+
+- PQC remediation is crypto-policy, SSH hybrid KEX, and nginx TLS groups.
+  Vault certificate issuance is a separate classical path and does not
+  change certificate findings.
+- Discovery reads effective ``sshd -T`` configuration and scores crypto-policy
+  from the profile name.
+- OpenSSL version checks compare ``major.minor.patch``. Algorithm checks
+  match PQC tokens, including ``sntrup``.
+- AAP Controller demo playbooks live under ``demo/``. Collection tarballs
+  omit that directory.
+
+v0.3.0
+======
+
+Minor Changes
+--------------
+
+- Added ``generate_cbom`` module — produces CycloneDX v1.6 Cryptography Bill
+  of Materials (CBOM) from discovery data, conforming to ECMA-424.
+- CBOM output includes ``nistQuantumSecurityLevel`` and
+  ``classicalSecurityLevel`` annotations on all algorithm components.
+- Discovery role now supports ``pqc_write_cbom`` toggle for inline CBOM
+  generation during snapshot playbooks.
+- Added ``pqc_collect_crypto_policy`` collector for RHEL crypto-policy
+  evaluation (active profile, FIPS mode, local overrides).
+
+v0.2.0
+======
+
+Major Changes
+--------------
+
+- Added full remediation pipeline with four independent domains:
+  ``remediate_certificates``, ``remediate_crypto_policy``,
+  ``remediate_nginx_tls``, ``remediate_sshd``.
+- Added ``vault_deploy`` and ``vault_pki_setup`` roles for automated
+  HashiCorp Vault CA deployment and PKI hierarchy configuration.
+- Added ``vault_issue_cert`` role for automated certificate issuance from
+  Vault Intermediate CA.
+- All remediation roles support dry-run mode via ``*_dry_run`` variables.
+- Pipeline playbook updated to ADR-003 Direct POST pattern (2-play layout).
+
+Minor Changes
+--------------
+
+- Controller registration for an existing AAP lives in ``demo/playbooks/configure_aap.yml``.
+- Added tag-based selective remediation in ``remediate.yml`` orchestrator.
+- Remediation roles back up files before changing them.
+- SSH remediation adds PQC KEX algorithms (``mlkem768x25519-sha256``,
+  ``sntrup761x25519-sha512``) alongside classical algorithms.
+
+v0.1.0
+======
+
+Major Changes
+--------------
+
+- Initial release.
+- ``crypto_posture_snapshot`` role — read-only discovery across 7 categories:
+  OpenSSL runtime, system certificates, nginx certificates, TLS services,
+  SSH host keys, sshd configuration, and package versions.
+- ``normalize_pqc`` module — transforms discovery data to Common Findings
+  Format (CFF) v1.0.0 JSON for the Backstage compliance plugin.
+- Pipeline playbook (``pqc_pipeline.yml``) for AAP Compliance Pipelines
+  integration with Direct POST to ``/api/compliance/findings/ingest``.
+- HTML and PDF report generation via Jinja2 templates.
+- Support for RHEL 8 and RHEL 9 target hosts.

@@ -1,0 +1,104 @@
+---
+# PQC Compliance: cryptographic remediation (Collection)
+#
+# Changes RHEL crypto-policy, SSH hybrid key exchange, and nginx TLS groups.
+# Certificate replacement is classical and lives in playbooks/issue_certificate.yml.
+# It does not change the PQC certificate result.
+#
+# Selective remediation via tags:
+#   --tags remediate_crypto_policy - Append the PQC crypto-policy subpolicy
+#   --tags remediate_nginx         - Configure nginx TLS groups
+#   --tags remediate_sshd          - Prepend PQC KEX algorithms
+#
+# Dry run (assess only):
+#   -e remediate_crypto_dry_run=true
+#   -e remediate_nginx_dry_run=true
+#   -e remediate_sshd_dry_run=true
+
+- name: "PQC Compliance: Pre-Remediation Discovery"
+  hosts: all
+  become: true
+  gather_facts: true
+  tags:
+    - always
+
+  roles:
+    - role: pqc.ansible.crypto_posture_snapshot
+      vars:
+        pqc_write_local_report: false
+
+- name: "PQC Compliance: RHEL Crypto Policy Remediation"
+  hosts: all
+  become: true
+  gather_facts: true
+  tags:
+    - remediate_crypto_policy
+
+  roles:
+    - role: pqc.ansible.remediate_crypto_policy
+
+- name: "PQC Compliance: nginx TLS Remediation"
+  hosts: all
+  become: true
+  gather_facts: true
+  tags:
+    - remediate_nginx
+
+  roles:
+    - role: pqc.ansible.remediate_nginx_tls
+
+- name: "PQC Compliance: SSH Remediation"
+  hosts: all
+  become: true
+  gather_facts: true
+  tags:
+    - remediate_sshd
+
+  roles:
+    - role: pqc.ansible.remediate_sshd
+
+- name: "PQC Compliance: Post-Remediation Validation"
+  hosts: all
+  become: true
+  gather_facts: true
+  tags:
+    - always
+
+  tasks:
+    - name: Read active crypto-policy
+      ansible.builtin.command:
+        cmd: update-crypto-policies --show
+      register: _post_policy
+      changed_when: false
+      failed_when: false
+
+    - name: Read effective SSH key exchange
+      ansible.builtin.command:
+        cmd: sshd -T
+      register: _post_sshd
+      changed_when: false
+      failed_when: false
+
+    - name: Test nginx configuration
+      ansible.builtin.command:
+        cmd: nginx -t
+      register: _post_nginx
+      changed_when: false
+      failed_when: false
+
+    - name: Display remediation outcome
+      ansible.builtin.debug:
+        msg: |
+          === Remediation check: {{ inventory_hostname }} ===
+          Crypto policy: {{ _post_policy.stdout | default('') | trim }}
+          SSH KEX: {{ _post_kex }}
+          nginx -t: {{ 'passed' if _post_nginx.rc == 0 else 'not applicable or failed' }}
+      vars:
+        _kex_lines: >-
+          {{
+            _post_sshd.stdout_lines | default([])
+            | select('match', '^kexalgorithms ')
+            | map('regex_replace', '^kexalgorithms ', '')
+            | list
+          }}
+        _post_kex: "{{ _kex_lines[0] if _kex_lines | length > 0 else 'unavailable' }}"

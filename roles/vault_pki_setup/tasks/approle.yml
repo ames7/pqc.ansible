@@ -1,0 +1,111 @@
+---
+- name: Enable AppRole auth method
+  community.hashi_vault.vault_write:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: sys/auth/approle
+    data:
+      type: approle
+  register: _approle_enable
+  failed_when:
+    - _approle_enable is failed
+    - "'existing mount' not in (_approle_enable.msg | default(''))"
+
+- name: Create certificate issuance policy
+  community.hashi_vault.vault_write:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: "sys/policies/acl/pqc-cert-issue"
+    data:
+      policy: |
+        # Issue certificates from Intermediate CA
+        path "{{ vault_pki_intermediate_path }}/issue/*" {
+          capabilities = ["create", "update"]
+        }
+        path "{{ vault_pki_intermediate_path }}/sign/*" {
+          capabilities = ["create", "update"]
+        }
+        # Read CA chain and CRL
+        path "{{ vault_pki_intermediate_path }}/ca/pem" {
+          capabilities = ["read"]
+        }
+        path "{{ vault_pki_intermediate_path }}/ca_chain" {
+          capabilities = ["read"]
+        }
+        path "{{ vault_pki_intermediate_path }}/crl/pem" {
+          capabilities = ["read"]
+        }
+        # Revoke certificates
+        path "{{ vault_pki_intermediate_path }}/revoke" {
+          capabilities = ["create", "update"]
+        }
+
+- name: Create AppRole for certificate issuance
+  community.hashi_vault.vault_write:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: "auth/approle/role/{{ vault_pki_approle_name }}"
+    data:
+      token_policies: "{{ vault_pki_approle_policies }}"
+      token_ttl: "{{ vault_pki_approle_token_ttl }}"
+      token_max_ttl: "{{ vault_pki_approle_token_max_ttl }}"
+      secret_id_ttl: "0"
+      token_num_uses: 0
+
+- name: Retrieve AppRole role ID
+  community.hashi_vault.vault_read:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: "auth/approle/role/{{ vault_pki_approle_name }}/role-id"
+  register: _approle_role_id
+
+- name: List AppRole secret ID accessors
+  ansible.builtin.uri:
+    url: "{{ vault_addr }}/v1/auth/approle/role/{{ vault_pki_approle_name }}/secret-id?list=true"
+    method: GET
+    headers:
+      X-Vault-Token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    status_code: [200, 404]
+  register: _approle_secret_list
+  no_log: true
+
+- name: Generate AppRole secret ID
+  community.hashi_vault.vault_write:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: "auth/approle/role/{{ vault_pki_approle_name }}/secret-id"
+    data: {}
+  register: _approle_secret_id
+  no_log: true
+  when: >-
+    vault_pki_rotate_approle_secret | bool
+    or (_approle_secret_list.status | int) != 200
+    or ((_approle_secret_list.json.data.keys | default([])) | length) == 0
+
+- name: Set AppRole role id
+  ansible.builtin.set_fact:
+    vault_approle_role_id: "{{ _approle_role_id.data.data.role_id | default(_approle_role_id.data.role_id | default('')) }}"
+  no_log: true
+
+- name: Set AppRole secret id
+  ansible.builtin.set_fact:
+    vault_approle_secret_id: "{{ _approle_secret_id.data.data.secret_id | default(_approle_secret_id.data.secret_id | default('')) }}"
+  no_log: true
+  when: _approle_secret_id is not skipped
+
+- name: Display AppRole configuration
+  ansible.builtin.debug:
+    msg: >-
+      AppRole '{{ vault_pki_approle_name }}' configured.
+      role_id={{ vault_approle_role_id }}.
+      {% if _approle_secret_id is not skipped %}
+      A new secret_id was created. Store it securely — it will not be shown again.
+      {% else %}
+      An existing secret_id was kept. Set vault_pki_rotate_approle_secret to mint a new one.
+      {% endif %}

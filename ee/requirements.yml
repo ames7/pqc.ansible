@@ -1,0 +1,10 @@
+---
+collections:
+  - name: pqc.ansible
+    source: https://github.com/nmartins0611/pqc.ansible.git
+    type: git
+    version: main
+  - name: community.crypto
+  - name: ansible.posix
+  - name: community.general
+  - name: community.hashi_vault

@@ -1,0 +1,96 @@
+---
+- name: List OpenSSL TLS groups
+  ansible.builtin.command:
+    cmd: openssl list -tls-groups
+  register: _nginx_tls_groups
+  changed_when: false
+  failed_when: false
+
+- name: Keep nginx curves that this OpenSSL advertises
+  ansible.builtin.set_fact:
+    _nginx_curves: >-
+      {{ remediate_nginx_ssl_ecdh_curve.split(':')
+         | map('trim')
+         | select('in', _available_groups)
+         | list }}
+    _nginx_tls_skipped: >-
+      {{
+        (remediate_nginx_ssl_ecdh_curve.split(':')
+         | map('trim')
+         | select('in', _available_groups)
+         | list
+         | length) == 0
+      }}
+  vars:
+    _available_groups: "{{ _nginx_tls_groups.stdout | default('') | regex_findall('[A-Za-z0-9_]+') }}"
+
+- name: Skip nginx TLS snippet when no configured curve is available
+  ansible.builtin.debug:
+    msg: >-
+      None of {{ remediate_nginx_ssl_ecdh_curve }} are in openssl list -tls-groups
+      on {{ inventory_hostname }}. nginx was not changed.
+  when: _nginx_tls_skipped | bool
+
+- name: Install nginx TLS snippet
+  when: not (_nginx_tls_skipped | bool)
+  block:
+    - name: Deploy PQC TLS configuration snippet for nginx
+      ansible.builtin.copy:
+        content: |
+          # PQC TLS groups — managed by pqc.ansible
+          ssl_protocols {{ remediate_nginx_ssl_protocols }};
+          ssl_ecdh_curve {{ _nginx_curves | join(':') }};
+          {% if remediate_nginx_enable_stapling | bool %}
+          ssl_stapling on;
+          ssl_stapling_verify on;
+          {% endif %}
+          {% if remediate_nginx_enable_hsts | bool %}
+          add_header Strict-Transport-Security "max-age={{ remediate_nginx_hsts_max_age }}; includeSubDomains" always;
+          {% endif %}
+        dest: "{{ remediate_nginx_config_root }}/conf.d/pqc-tls.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: _nginx_snippet
+
+    - name: Validate nginx configuration
+      ansible.builtin.command:
+        cmd: nginx -t
+      register: _nginx_test
+      changed_when: false
+      failed_when: false
+      when: _nginx_snippet is changed
+
+    - name: Fail when nginx configuration is invalid
+      ansible.builtin.assert:
+        that:
+          - _nginx_test.rc == 0
+        fail_msg: >-
+          nginx -t failed. {{ _nginx_test.stderr | default('') }}
+      when: _nginx_snippet is changed
+
+    - name: Request nginx reload after a valid snippet
+      ansible.builtin.debug:
+        msg: nginx configuration validated
+      changed_when: true
+      notify: Reload nginx
+      when: _nginx_snippet is changed
+  rescue:
+    - name: Remove invalid nginx TLS snippet
+      ansible.builtin.file:
+        path: "{{ remediate_nginx_config_root }}/conf.d/pqc-tls.conf"
+        state: absent
+      when:
+        - _nginx_test is defined
+        - _nginx_test.rc is defined
+        - _nginx_test.rc != 0
+
+    - name: Report nginx TLS snippet failure
+      ansible.builtin.fail:
+        msg: >-
+          nginx TLS snippet was not left in place.
+          {% if _nginx_test is defined and _nginx_test.rc is defined and _nginx_test.rc != 0 %}
+          nginx -t failed and conf.d/pqc-tls.conf was removed.
+          {% else %}
+          The snippet task failed before validation.
+          {% endif %}

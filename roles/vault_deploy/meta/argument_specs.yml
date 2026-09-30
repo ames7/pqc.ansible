@@ -1,0 +1,51 @@
+---
+argument_specs:
+  main:
+    short_description: Deploy and initialize HashiCorp Vault
+    description:
+      - Installs Vault from the HashiCorp RPM repository.
+      - Configures TLS listener, storage backend, and audit logging.
+      - Initializes Vault with Shamir key shares and auto-unseals.
+    options:
+      vault_version:
+        type: str
+        default: "1.19.0"
+        description: Vault package version to install.
+      vault_listen_address:
+        type: str
+        default: "0.0.0.0:8200"
+        description: Vault listener bind address.
+      vault_tls_disable:
+        type: bool
+        default: false
+        description: Disable TLS on the Vault listener.
+      vault_tls_min_version:
+        type: str
+        default: tls13
+        description: Minimum TLS version for the listener.
+      vault_storage_backend:
+        type: str
+        default: file
+        description: Storage backend type (file or raft).
+      vault_init_secret_shares:
+        type: int
+        default: 5
+        description: Number of Shamir key shares for initialization.
+      vault_init_secret_threshold:
+        type: int
+        default: 3
+        description: Minimum shares required to unseal.
+      vault_unseal_from_init_file:
+        type: bool
+        default: false
+        description: >-
+          On a later run, unseal from init-keys.json on the Vault host.
+          Default false. The run that initializes Vault still unseals from memory.
+      vault_enable_audit_file:
+        type: bool
+        default: true
+        description: Enable file-based audit logging.
+      vault_seal_type:
+        type: str
+        default: shamir
+        description: Seal type for Vault initialization.

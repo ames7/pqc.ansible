@@ -1,0 +1,55 @@
+---
+argument_specs:
+  main:
+    short_description: Report classical certificates and replace an explicit list
+    description:
+      - Scans certificate paths and reports classical public keys.
+      - Replaces certificates only for remediate_cert_targets.
+      - Each target supplies cert_path, key_path, and common_name.
+      - Does not write under /etc/pki/ca-trust and does not change the PQC score.
+    options:
+      vault_addr:
+        type: str
+        default: "https://127.0.0.1:8200"
+        description: Vault API address.
+      vault_cert_pki_path:
+        type: str
+        default: pki_int
+        description: Vault PKI mount for issuance.
+      vault_cert_role:
+        type: str
+        default: pqc-server
+        description: Vault PKI role for certificate issuance.
+      remediate_cert_scan_paths:
+        type: list
+        elements: str
+        default:
+          - /etc/pki/tls/certs
+        description: Filesystem paths to scan for the report. Replacement does not use this list.
+      remediate_cert_vulnerable_algorithms:
+        type: list
+        elements: str
+        default:
+          - rsaEncryption
+          - id-ecPublicKey
+          - dsaEncryption
+        description: Public key algorithms considered non-PQC-safe.
+      remediate_cert_skip_ca_certs:
+        type: bool
+        default: true
+        description: Skip CA certificates during remediation.
+      remediate_cert_backup:
+        type: bool
+        default: true
+        description: Backup certificates before replacement.
+      remediate_cert_dry_run:
+        type: bool
+        default: false
+        description: Assess only without making changes.
+      remediate_cert_targets:
+        type: list
+        elements: dict
+        default: []
+        description: >-
+          Explicit certificates to replace. Each item requires cert_path,
+          key_path, and common_name. chain_path is optional.

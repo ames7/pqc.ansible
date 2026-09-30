@@ -1,0 +1,55 @@
+---
+argument_specs:
+  main:
+    short_description: Configure Vault PKI CA hierarchy
+    description:
+      - Creates Root and Intermediate CAs on Vault PKI secrets engines.
+      - Defines certificate issuance roles and configures CRL/OCSP endpoints.
+      - Optionally creates an AppRole for automated certificate issuance.
+    options:
+      vault_addr:
+        type: str
+        default: "https://127.0.0.1:8200"
+        description: Vault API address.
+      vault_pki_root_common_name:
+        type: str
+        default: PQC Root CA
+        description: Common Name for the Root CA certificate.
+      vault_pki_root_key_type:
+        type: str
+        default: ec
+        description: Root CA key type.
+      vault_pki_root_key_bits:
+        type: int
+        default: 384
+        description: Root CA key size (384 for P-384 ECDSA).
+      vault_pki_intermediate_common_name:
+        type: str
+        default: PQC Intermediate CA
+        description: Common Name for the Intermediate CA certificate.
+      vault_pki_roles:
+        type: list
+        elements: dict
+        description: Certificate issuance role definitions.
+      vault_pki_create_approle:
+        type: bool
+        default: true
+        description: Create an AppRole for automated certificate issuance.
+      vault_pki_approle_name:
+        type: str
+        default: pqc-cert-issuer
+        description: AppRole name for certificate issuance.
+      vault_pki_rotate_approle_secret:
+        type: bool
+        default: false
+        description: >-
+          Mint a new AppRole secret_id. Default false keeps an existing
+          secret_id and does not create another non-expiring secret.
+      vault_pki_crl_distribution_points:
+        type: bool
+        default: true
+        description: Configure CRL distribution point URLs.
+      vault_pki_ocsp_enable:
+        type: bool
+        default: true
+        description: Enable OCSP responder endpoint.

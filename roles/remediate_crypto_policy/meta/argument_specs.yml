@@ -1,0 +1,47 @@
+---
+argument_specs:
+  main:
+    short_description: Update RHEL crypto-policy for PQC readiness
+    description:
+      - Sets the system crypto-policy to a PQC-enabled profile.
+      - Configures OpenSSL for ML-KEM hybrid key exchange.
+      - Optionally restarts dependent services.
+    options:
+      remediate_crypto_policy_base:
+        type: str
+        default: ""
+        description: >-
+          Base RHEL crypto-policy. Empty keeps the active base and appends
+          the PQC subpolicy. Set FUTURE and subpolicy_only false to switch bases.
+      remediate_crypto_policy_subpolicies:
+        type: list
+        elements: str
+        default:
+          - PQC
+        description: Crypto-policy sub-policy modules to enable.
+      remediate_crypto_policy_subpolicy_only:
+        type: bool
+        default: true
+        description: Keep the active base policy and append subpolicies.
+      remediate_crypto_openssl_conf:
+        type: bool
+        default: false
+        description: >-
+          Retired. Ignored. TLS groups are selected by the PQC crypto-policy
+          subpolicy, not by an OpenSSL cnf drop-in.
+      remediate_crypto_openssl_groups:
+        type: str
+        default: ""
+        description: Retired. Ignored.
+      remediate_crypto_restart_services:
+        type: list
+        elements: str
+        default:
+          - sshd
+        description: >-
+          sshd is restarted after a policy change when it is listed here.
+          nginx is never restarted by this role.
+      remediate_crypto_dry_run:
+        type: bool
+        default: false
+        description: Assess only without making changes.

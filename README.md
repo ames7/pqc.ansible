@@ -1,0 +1,216 @@
+# pqc.ansible
+
+Post-Quantum Cryptography (PQC) readiness assessment and remediation for RHEL 8/9, delivered as an Ansible collection.
+
+Evaluates cryptographic posture across 8 categories using native OS tools, produces standards-aligned output (CFF v1.0.0 + CycloneDX v1.6 CBOM), and provides automated remediation through HashiCorp Vault as a Certificate Authority.
+
+| Property | Value |
+|----------|-------|
+| **Namespace** | `pqc` |
+| **Collection** | `ansible` |
+| **Version** | 0.3.0 |
+| **Platforms** | RHEL 8, RHEL 9 |
+| **License** | GPL-3.0-or-later |
+| **Requires Ansible** | >= 2.16.0 |
+
+## Installation
+
+From Automation Hub (requires AAP subscription):
+
+```bash
+ansible-galaxy collection install pqc.ansible
+```
+
+From source:
+
+```bash
+ansible-galaxy collection build .
+ansible-galaxy collection install pqc-ansible-0.3.0.tar.gz
+```
+
+## Dependencies
+
+| Collection | Minimum Version |
+|------------|----------------|
+| `community.crypto` | >= 2.0.0 |
+| `ansible.posix` | >= 1.5.0 |
+| `community.general` | >= 5.0.0 |
+| `community.hashi_vault` | >= 6.0.0 |
+
+Python: `hvac >= 2.1.0` (for Vault operations only).
+
+## What It Does
+
+### Discovery (read-only)
+
+The `crypto_posture_snapshot` role scans targets without making changes:
+
+| Category | What it inspects |
+|----------|-----------------|
+| OpenSSL runtime | Version, ML-KEM support, TLS 1.3 groups |
+| System certificates | Public key algorithms across `/etc/pki` |
+| nginx certificates | SSL cert chain algorithms |
+| TLS services | Active listening ports, cipher suites, KEX |
+| SSH host keys | Key algorithms on disk |
+| sshd configuration | KEX, ciphers, MACs directives |
+| RHEL crypto-policy | Active policy profile, FIPS mode |
+| Packages | OpenSSL and crypto library versions |
+
+### Output Formats
+
+- **Common Findings Format (CFF) v1.0.0** — structured JSON for compliance dashboards
+- **CycloneDX v1.6 CBOM** — cryptographic asset inventory conforming to ECMA-424
+- **HTML/PDF reports** — per-host and fleet aggregate reports
+
+### Remediation
+
+PQC remediation changes three controls. It does not issue post-quantum certificates. HashiCorp Vault remains a classical CA: a Vault reissue still fails the certificate checks until a PQC CA exists.
+
+| Role | Action | Vault Required |
+|------|--------|---------------|
+| `remediate_crypto_policy` | Appends the `PQC` subpolicy to the active crypto-policy when that module is installed | No |
+| `remediate_nginx_tls` | Sets nginx TLS protocols and key-exchange groups that OpenSSL advertises | No |
+| `remediate_sshd` | Prepends supported PQC KEX algorithms to the effective `sshd -T` list | No |
+
+`remediate_certificates` and `vault_issue_cert` issue classical certificates to explicit paths. They are not part of `playbooks/remediate.yml` and do not change the PQC score.
+
+All PQC remediation roles support dry-run mode. SSH and nginx changes are validated before they are kept. A failed `sshd -t` or `nginx -t` removes the drop-in.
+
+## Quick Start
+
+### 1. Discovery scan
+
+```yaml
+- name: PQC cryptographic posture discovery
+  hosts: all
+  become: true
+  roles:
+    - pqc.ansible.crypto_posture_snapshot
+```
+
+```bash
+ansible-playbook my_playbook.yml -i inventory.yml
+```
+
+### 2. Discovery with reports and CBOM
+
+```yaml
+- name: PQC discovery with reports
+  hosts: all
+  become: true
+  roles:
+    - role: pqc.ansible.crypto_posture_snapshot
+      vars:
+        pqc_write_html_report: true
+        pqc_write_cbom: true
+```
+
+### 3. Normalize to CFF
+
+```yaml
+- name: Normalize findings
+  hosts: localhost
+  tasks:
+    - pqc.ansible.normalize_pqc:
+        crypto_report: "{{ hostvars[item].pqc_crypto_report }}"
+      loop: "{{ groups['all'] | difference(['localhost']) }}"
+```
+
+### 4. Remediate SSH (no Vault needed)
+
+```yaml
+- name: SSH PQC hardening
+  hosts: all
+  become: true
+  roles:
+    - pqc.ansible.remediate_sshd
+```
+
+### 5. PQC remediation
+
+```bash
+ansible-playbook pqc.ansible.remediate \
+  -e remediate_crypto_dry_run=true \
+  -e remediate_nginx_dry_run=true \
+  -e remediate_sshd_dry_run=true
+```
+
+Drop the dry-run variables to apply crypto-policy, nginx TLS groups, and SSH KEX.
+
+### 6. Classical certificate from Vault
+
+```bash
+ansible-playbook pqc.ansible.issue_certificate \
+  -e vault_addr=https://vault:8200 \
+  -e vault_token=<token> \
+  -e vault_cert_common_name=host.example.com
+```
+
+This writes the certificate and key to the `vault_cert_dest_*` paths. It does not mark certificate findings as pass.
+
+See `docs/examples/` for complete sample playbooks.
+
+## Included Content
+
+### Modules
+
+| Module | Description |
+|--------|-------------|
+| `normalize_pqc` | Transforms crypto posture data to CFF v1.0.0 JSON |
+| `generate_cbom` | Produces CycloneDX v1.6 CBOM from discovery data |
+
+### Roles
+
+| Role | Description |
+|------|-------------|
+| `crypto_posture_snapshot` | Read-only discovery across all crypto categories |
+| `vault_deploy` | Install and configure HashiCorp Vault |
+| `vault_pki_setup` | Root + Intermediate CA hierarchy on Vault |
+| `vault_issue_cert` | Issue certificates from Vault PKI |
+| `remediate_certificates` | Report classical certificates; replace only an explicit target list |
+| `remediate_crypto_policy` | Append the PQC crypto-policy subpolicy |
+| `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
+| `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
+
+### Playbooks
+
+| Playbook | Description |
+|----------|-------------|
+| `pqc_pipeline` | Pipeline-compatible 2-play assessment (Direct POST to Backstage) |
+| `remediate` | Crypto-policy, nginx TLS groups, and SSH KEX |
+| `issue_certificate` | Classical Vault certificate to explicit paths |
+| `vault_deploy` | Deploy Vault server |
+| `vault_pki_setup` | Configure PKI CA hierarchy |
+
+## AAP Compliance Pipelines
+
+This collection is designed as a compliance profile for the [AAP Compliance Pipelines](https://github.com/cross-logic/aap-compliance-pipelines) Backstage plugin. Controller job templates for an existing AAP are created from `demo/playbooks/configure_aap.yml`.
+
+## Testing
+
+```bash
+# Unit tests
+pytest tests/unit/ -v
+
+# Sanity (requires ansible-test)
+ansible-test sanity --docker --python 3.11 plugins/
+
+# Lint
+ansible-lint --profile production
+```
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Ensure `ansible-lint --profile production` and `pytest tests/unit/ -v` pass
+4. Submit a pull request
+
+## License
+
+GPL-3.0-or-later — see [LICENSE](LICENSE).
+
+## Authors
+
+- Nuno Martins ([@nunom11](https://github.com/nunom11))
+- Red Hat Ansible Security Team

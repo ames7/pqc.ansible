@@ -1,0 +1,53 @@
+---
+- name: Set system-wide crypto policy
+  ansible.builtin.command:
+    cmd: "update-crypto-policies --set {{ _target_policy }}"
+  register: _policy_set_result
+  when:
+    - _crypto_policy_skip_reason | length == 0
+    - _crypto_assessment.policy_needs_update | bool
+  changed_when: "'Setting system policy' in (_policy_set_result.stdout | default(''))"
+
+- name: Verify new crypto policy
+  ansible.builtin.command:
+    cmd: update-crypto-policies --show
+  register: _verify_policy
+  changed_when: false
+  when: _crypto_policy_skip_reason | length == 0
+
+- name: Validate policy was applied
+  ansible.builtin.assert:
+    that:
+      - _target_policy in _verify_policy.stdout
+    fail_msg: >-
+      Failed to apply crypto policy {{ _target_policy }}.
+      Current policy: {{ _verify_policy.stdout | trim }}.
+      The PQC sub-policy may not be available on this RHEL version.
+  when:
+    - _crypto_policy_skip_reason | length == 0
+    - _policy_set_result is changed
+
+- name: Restart sshd after crypto-policy change
+  ansible.builtin.systemd:
+    name: sshd
+    state: restarted
+  async: 30
+  poll: 0
+  when:
+    - "'sshd' in remediate_crypto_restart_services"
+    - _policy_set_result is changed
+
+- name: Wait for SSH after sshd restart
+  ansible.builtin.wait_for_connection:
+    delay: 5
+    timeout: 60
+  when:
+    - "'sshd' in remediate_crypto_restart_services"
+    - _policy_set_result is changed
+
+- name: Report crypto-policy skip
+  ansible.builtin.debug:
+    msg: >-
+      Crypto-policy was not changed on {{ inventory_hostname }}:
+      {{ _crypto_policy_skip_reason }}
+  when: _crypto_policy_skip_reason | length > 0

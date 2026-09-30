@@ -1,0 +1,83 @@
+---
+- name: Get current crypto policy
+  ansible.builtin.command:
+    cmd: update-crypto-policies --show
+  register: _current_crypto_policy
+  changed_when: false
+
+- name: Check FIPS mode status
+  ansible.builtin.command:
+    cmd: fips-mode-setup --check
+  register: _fips_status
+  changed_when: false
+  failed_when: false
+
+- name: Check OpenSSL version for PQC support
+  ansible.builtin.command:
+    cmd: openssl version
+  register: _openssl_version
+  changed_when: false
+
+- name: Check for PQC TLS group support
+  ansible.builtin.command:
+    cmd: openssl list -tls-groups
+  register: _openssl_tls_groups
+  changed_when: false
+  failed_when: false
+
+- name: Check PQC subpolicy modules are installed
+  ansible.builtin.stat:
+    path: "/usr/share/crypto-policies/policies/modules/{{ item }}.pmod"
+  loop: "{{ remediate_crypto_policy_subpolicies }}"
+  register: _pqc_subpolicy_modules
+
+- name: Assess PQC readiness
+  ansible.builtin.set_fact:
+    _crypto_policy_skip_reason: "{{ _skip_reason | trim }}"
+    _target_policy: "{{ _target | trim }}"
+    _crypto_assessment:
+      current_policy: "{{ _current }}"
+      fips_enabled: "{{ _fips }}"
+      openssl_version: "{{ _openssl_version.stdout | trim }}"
+      mlkem_available: "{{ (_openssl_tls_groups.stdout | default('')) is regex('(?i)mlkem|sntrup|kyber') }}"
+      policy_needs_update: "{{ (_skip_reason | length == 0) and (_current != _target) }}"
+      target_policy: "{{ _target }}"
+  vars:
+    _current: "{{ _current_crypto_policy.stdout | trim }}"
+    _fips: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
+    _base: >-
+      {{
+        (_current.split(':') | first)
+        if (remediate_crypto_policy_subpolicy_only | bool or remediate_crypto_policy_base | length == 0)
+        else remediate_crypto_policy_base
+      }}
+    _target: >-
+      {{
+        _base
+        ~ ((':' ~ (remediate_crypto_policy_subpolicies | join(':')))
+           if remediate_crypto_policy_subpolicies | length > 0 else '')
+      }}
+    _missing_modules: "{{ _pqc_subpolicy_modules.results | rejectattr('stat.exists') | list }}"
+    _skip_reason: >-
+      {{
+        'FIPS mode is enabled; the PQC subpolicy was not applied'
+        if (_fips | bool)
+        else 'PQC subpolicy module is not installed on this host'
+        if (_missing_modules | length > 0)
+        else ''
+      }}
+
+- name: Display assessment
+  ansible.builtin.debug:
+    msg: |
+      === Crypto Policy Assessment: {{ inventory_hostname }} ===
+      Current policy: {{ _crypto_assessment.current_policy }}
+      Target policy: {{ _crypto_assessment.target_policy }}
+      FIPS enabled: {{ _crypto_assessment.fips_enabled }}
+      OpenSSL: {{ _crypto_assessment.openssl_version }}
+      ML-KEM available: {{ _crypto_assessment.mlkem_available }}
+      Policy needs update: {{ _crypto_assessment.policy_needs_update }}
+      {% if _crypto_policy_skip_reason | length > 0 %}
+      Skipped: {{ _crypto_policy_skip_reason }}
+      {% endif %}
+      {% if remediate_crypto_dry_run %}DRY RUN — no changes will be made.{% endif %}

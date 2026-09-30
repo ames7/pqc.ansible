@@ -1,0 +1,11 @@
+---
+# Example inventory for CLI runs. AAP uses the inventory created by
+# demo/playbooks/configure_aap.yml.
+all:
+  children:
+    targets:
+      hosts:
+        rhel-target.example.com:
+    vault:
+      hosts:
+        vault.example.com:

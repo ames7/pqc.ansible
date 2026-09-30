@@ -1,0 +1,51 @@
+---
+argument_specs:
+  main:
+    short_description: Harden nginx TLS with PQC key exchange
+    description:
+      - Configures nginx TLS protocols and key-exchange groups.
+      - Certificate replacement is off unless remediate_nginx_replace_certs is true.
+    options:
+      vault_addr:
+        type: str
+        default: "https://127.0.0.1:8200"
+        description: Vault API address.
+      vault_cert_role:
+        type: str
+        default: pqc-nginx
+        description: Vault PKI role for nginx certificates.
+      remediate_nginx_ssl_protocols:
+        type: str
+        default: TLSv1.3
+        description: Allowed TLS protocol versions for nginx.
+      remediate_nginx_ssl_ecdh_curve:
+        type: str
+        default: "X25519MLKEM768:X25519:secp384r1"
+        description: ECDH curves for PQC hybrid key exchange.
+      remediate_nginx_backup:
+        type: bool
+        default: true
+        description: Backup nginx config before changes.
+      remediate_nginx_dry_run:
+        type: bool
+        default: false
+        description: Assess only without making changes.
+      remediate_nginx_replace_certs:
+        type: bool
+        default: false
+        description: >-
+          Issue certificates from Vault and write them to the existing
+          ssl_certificate and ssl_certificate_key paths. Not part of PQC
+          remediation. Vault certificates are classical.
+      remediate_nginx_enable_hsts:
+        type: bool
+        default: false
+        description: Add an HSTS header in the TLS snippet. Off by default.
+      remediate_nginx_enable_stapling:
+        type: bool
+        default: false
+        description: Enable OCSP stapling in the TLS snippet. Off by default.
+      remediate_nginx_hsts_max_age:
+        type: int
+        default: 63072000
+        description: HSTS max-age header value in seconds.

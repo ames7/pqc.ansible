@@ -1,0 +1,75 @@
+---
+argument_specs:
+  main:
+    short_description: Harden SSH with PQC key exchange algorithms
+    description:
+      - Configures sshd with post-quantum KEX algorithms.
+      - Sets modern AEAD ciphers and MACs.
+      - Optionally regenerates host keys (removes RSA/ECDSA).
+    options:
+      remediate_sshd_kex_algorithms:
+        type: list
+        elements: str
+        default:
+          - mlkem768x25519-sha256
+          - sntrup761x25519-sha512@openssh.com
+          - curve25519-sha256
+          - curve25519-sha256@libssh.org
+          - diffie-hellman-group16-sha512
+          - diffie-hellman-group18-sha512
+        description: Ordered list of KEX algorithms for sshd_config.
+      remediate_sshd_ciphers:
+        type: list
+        elements: str
+        default:
+          - chacha20-poly1305@openssh.com
+          - aes256-gcm@openssh.com
+          - aes128-gcm@openssh.com
+        description: >-
+          Cipher list written only when remediate_sshd_manage_ciphers is true.
+      remediate_sshd_macs:
+        type: list
+        elements: str
+        default:
+          - hmac-sha2-512-etm@openssh.com
+          - hmac-sha2-256-etm@openssh.com
+        description: >-
+          MAC list written only when remediate_sshd_manage_macs is true.
+      remediate_sshd_host_key_algorithms:
+        type: list
+        elements: str
+        default:
+          - ssh-ed25519
+          - rsa-sha2-512
+          - rsa-sha2-256
+        description: >-
+          Host key algorithms written only when
+          remediate_sshd_manage_host_key_algorithms is true.
+      remediate_sshd_manage_ciphers:
+        type: bool
+        default: false
+        description: Replace the sshd Ciphers line. Default leaves ciphers unchanged.
+      remediate_sshd_manage_macs:
+        type: bool
+        default: false
+        description: Replace the sshd MACs line. Default leaves MACs unchanged.
+      remediate_sshd_manage_host_key_algorithms:
+        type: bool
+        default: false
+        description: >-
+          Replace HostKeyAlgorithms. Default leaves them unchanged so
+          Controller SSH is not locked to a new algorithm list.
+      remediate_sshd_regenerate_host_keys:
+        type: bool
+        default: false
+        description: >-
+          Remove RSA and ECDSA host keys, keep only Ed25519.
+          Breaks known_hosts verification for existing clients.
+      remediate_sshd_backup:
+        type: bool
+        default: true
+        description: Backup sshd_config before changes.
+      remediate_sshd_dry_run:
+        type: bool
+        default: false
+        description: Assess only without making changes.

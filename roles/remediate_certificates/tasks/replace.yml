@@ -1,0 +1,11 @@
+---
+- name: Replace explicit certificate targets from Vault
+  ansible.builtin.include_tasks: replace_single.yml
+  loop: "{{ remediate_cert_targets }}"
+  loop_control:
+    loop_var: _cert
+    label: "{{ _cert.cert_path }}"
+
+- name: Record replacement results
+  ansible.builtin.set_fact:
+    _remediation_results: "{{ _remediation_results | default([]) }}"

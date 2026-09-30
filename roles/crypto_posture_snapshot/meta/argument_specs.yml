@@ -1,0 +1,77 @@
+---
+argument_specs:
+  main:
+    short_description: Read-only PQC cryptographic posture discovery
+    description:
+      - Scans RHEL hosts for cryptographic assets and evaluates PQC readiness.
+      - Uses only native OS tools. Makes no changes to target systems.
+    options:
+      pqc_collect_packages:
+        type: bool
+        default: true
+        description: Gather OpenSSL and crypto library package versions.
+      pqc_collect_openssl:
+        type: bool
+        default: true
+        description: Check OpenSSL version and TLS 1.3 group support (ML-KEM).
+      pqc_collect_nginx_certs:
+        type: bool
+        default: true
+        description: Discover and inspect nginx SSL certificate chains.
+      pqc_collect_sshd:
+        type: bool
+        default: true
+        description: Inspect sshd_config for KEX, ciphers, and MACs.
+      pqc_collect_ssh_host_keys:
+        type: bool
+        default: true
+        description: Enumerate SSH host key algorithms on disk.
+      pqc_collect_system_certs:
+        type: bool
+        default: true
+        description: Scan system certificate paths for public key algorithms.
+      pqc_collect_tls_services:
+        type: bool
+        default: true
+        description: Probe active TLS listening ports for cipher and KEX info.
+      pqc_collect_crypto_policy:
+        type: bool
+        default: true
+        description: Check RHEL crypto-policy profile and FIPS mode.
+      pqc_write_local_report:
+        type: bool
+        default: false
+        description: Write per-host JSON report to reports/ directory.
+      pqc_write_html_report:
+        type: bool
+        default: false
+        description: Generate per-host and fleet aggregate HTML reports.
+      pqc_write_pdf_report:
+        type: bool
+        default: false
+        description: Export PDF reports (requires weasyprint on the controller).
+      pqc_write_cbom:
+        type: bool
+        default: false
+        description: Generate CycloneDX v1.6 CBOM per host.
+      pqc_nginx_config_root:
+        type: str
+        default: /etc/nginx
+        description: Root path for nginx configuration files.
+      pqc_certificate_scan_paths:
+        type: list
+        elements: str
+        default:
+          - /etc/pki/tls/certs
+          - /etc/pki/ca-trust/source/anchors
+          - /etc/ssl/certs
+        description: Filesystem paths to scan for system certificates.
+      pqc_tls_probe_ports:
+        type: list
+        elements: int
+        default: [443, 8443, 636, 993, 995]
+        description: TCP ports to probe for active TLS services.
+      pqc_tls_probe_timeout:
+        type: int
+        default: 5
+        description: Timeout in seconds for each TLS probe connection.

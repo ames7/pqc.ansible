@@ -1,0 +1,11 @@
+*.tar.gz
+*.pyc
+__pycache__/
+.pytest_cache/
+tests/output/
+reports/
+*.retry
+.tox/
+*.egg-info/
+dist/
+build/

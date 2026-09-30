@@ -1,0 +1,78 @@
+---
+- name: Require explicit certificate target fields
+  ansible.builtin.assert:
+    that:
+      - _cert.cert_path | length > 0
+      - _cert.key_path | length > 0
+      - _cert.common_name | length > 0
+    fail_msg: >-
+      Each remediate_cert_targets item needs cert_path, key_path, and common_name.
+
+- name: "Backup existing certificate: {{ _cert.cert_path }}"
+  ansible.builtin.copy:
+    src: "{{ _cert.cert_path }}"
+    dest: "{{ _cert.cert_path }}.pre-pqc.{{ ansible_date_time.iso8601_basic_short }}"
+    remote_src: true
+    mode: preserve
+  when: remediate_cert_backup | bool
+
+- name: "Issue classical certificate from Vault: {{ _cert.common_name }}"
+  community.hashi_vault.vault_write:
+    url: "{{ vault_addr }}"
+    token: "{{ vault_token }}"
+    validate_certs: "{{ not (vault_skip_tls_verify | bool) }}"
+    path: "{{ vault_cert_pki_path }}/issue/{{ vault_cert_role }}"
+    data:
+      common_name: "{{ _cert.common_name }}"
+      alt_names: "{{ _cert.common_name }},{{ ansible_fqdn }}"
+      ttl: "{{ remediate_cert_ttl }}"
+      format: pem
+  register: _replacement_result
+  no_log: true
+
+- name: Extract replacement certificate data
+  ansible.builtin.set_fact:
+    _new_cert: "{{ _replacement_result.data.data.certificate | default(_replacement_result.data.certificate) }}"
+    _new_key: "{{ _replacement_result.data.data.private_key | default(_replacement_result.data.private_key) }}"
+    _new_chain: "{{ _replacement_result.data.data.ca_chain | default(_replacement_result.data.ca_chain | default([])) }}"
+    _new_serial: "{{ _replacement_result.data.data.serial_number | default(_replacement_result.data.serial_number | default('unknown')) }}"
+  no_log: true
+
+- name: "Deploy certificate: {{ _cert.cert_path }}"
+  ansible.builtin.copy:
+    content: "{{ _new_cert }}\n"
+    dest: "{{ _cert.cert_path }}"
+    owner: "{{ remediate_cert_owner }}"
+    group: "{{ remediate_cert_group }}"
+    mode: "0644"
+
+- name: "Deploy private key: {{ _cert.key_path }}"
+  ansible.builtin.copy:
+    content: "{{ _new_key }}\n"
+    dest: "{{ _cert.key_path }}"
+    owner: "{{ remediate_cert_owner }}"
+    group: "{{ remediate_cert_group }}"
+    mode: "0600"
+  no_log: true
+
+- name: Deploy CA chain
+  ansible.builtin.copy:
+    content: "{{ _new_chain | join('\n') }}\n"
+    dest: "{{ _cert.chain_path }}"
+    owner: "{{ remediate_cert_owner }}"
+    group: "{{ remediate_cert_group }}"
+    mode: "0644"
+  when: _cert.chain_path is defined
+
+- name: Record remediation result
+  ansible.builtin.set_fact:
+    _remediation_results: >-
+      {{ _remediation_results | default([]) + [{
+        'original_path': _cert.cert_path,
+        'key_path': _cert.key_path,
+        'new_serial': _new_serial,
+        'common_name': _cert.common_name,
+        'status': 'replaced',
+        'classical': true,
+        'timestamp': ansible_date_time.iso8601,
+      }] }}

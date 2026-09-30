@@ -1,0 +1,58 @@
+---
+- name: Read effective sshd configuration
+  ansible.builtin.command:
+    cmd: sshd -T
+  register: _sshd_effective
+  changed_when: false
+
+- name: Require effective sshd configuration before changing KEX
+  ansible.builtin.assert:
+    that:
+      - _sshd_effective.rc == 0
+    fail_msg: >-
+      sshd -T failed (rc={{ _sshd_effective.rc }}).
+      Refusing to change KexAlgorithms without the effective algorithm list.
+
+- name: Record effective KEX algorithms
+  ansible.builtin.set_fact:
+    _current_kex: >-
+      {{
+        _sshd_effective.stdout_lines
+        | select('match', '^kexalgorithms ')
+        | map('regex_replace', '^kexalgorithms ', '')
+        | first
+      }}
+
+- name: Check for PQC KEX support in OpenSSH
+  ansible.builtin.command:
+    cmd: ssh -Q kex
+  register: _ssh_kex_support
+  changed_when: false
+  failed_when: false
+
+- name: Determine available PQC KEX algorithms
+  ansible.builtin.set_fact:
+    _available_pqc_kex: >-
+      {{ remediate_sshd_kex_algorithms
+         | select('in', _ssh_kex_support.stdout_lines | default([]))
+         | select('search', '(?i)mlkem|sntrup|kyber')
+         | list }}
+    _effective_kex: >-
+      {{ _current_kex.split(',') | map('trim') | reject('equalto', '') | list }}
+
+- name: Build KEX list with PQC algorithms prepended
+  ansible.builtin.set_fact:
+    _final_kex: "{{ (_available_pqc_kex + _effective_kex) | unique | list }}"
+    _sshd_pqc_skipped: "{{ _available_pqc_kex | length == 0 }}"
+
+- name: Display SSH assessment
+  ansible.builtin.debug:
+    msg: |
+      === SSH PQC Assessment: {{ inventory_hostname }} ===
+      Effective KEX: {{ _current_kex }}
+      Available PQC KEX: {{ _available_pqc_kex | join(', ') | default('none', true) }}
+      Planned KEX: {{ _final_kex | join(',') }}
+      {% if _sshd_pqc_skipped %}
+      Skipped: OpenSSH does not advertise a supported PQC KEX algorithm.
+      {% endif %}
+      {% if remediate_sshd_dry_run %}DRY RUN — no changes will be made.{% endif %}

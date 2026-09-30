@@ -1,0 +1,80 @@
+---
+- name: Skip SSH drop-in when OpenSSH has no PQC KEX
+  ansible.builtin.debug:
+    msg: >-
+      No PQC KEX from ssh -Q kex is available on {{ inventory_hostname }}.
+      sshd_config.d was not changed.
+  when: _sshd_pqc_skipped | bool
+
+- name: Install SSH PQC KEX drop-in
+  when: not (_sshd_pqc_skipped | bool)
+  block:
+    - name: Backup sshd_config
+      ansible.builtin.copy:
+        src: "{{ remediate_sshd_config_path }}"
+        dest: "{{ remediate_sshd_config_path }}.pre-pqc.{{ ansible_date_time.iso8601_basic_short }}"
+        remote_src: true
+        mode: preserve
+      when: remediate_sshd_backup | bool
+
+    - name: Deploy PQC SSH KEX drop-in
+      ansible.builtin.copy:
+        content: |
+          # PQC SSH key exchange — managed by pqc.ansible
+          # Applied: {{ ansible_date_time.iso8601 }}
+          KexAlgorithms {{ _final_kex | join(',') }}
+          {% if remediate_sshd_manage_host_key_algorithms | bool %}
+          HostKeyAlgorithms {{ remediate_sshd_host_key_algorithms | join(',') }}
+          {% endif %}
+          {% if remediate_sshd_manage_ciphers | bool %}
+          Ciphers {{ remediate_sshd_ciphers | join(',') }}
+          {% endif %}
+          {% if remediate_sshd_manage_macs | bool %}
+          MACs {{ remediate_sshd_macs | join(',') }}
+          {% endif %}
+        dest: /etc/ssh/sshd_config.d/50-pqc-hardening.conf
+        owner: root
+        group: root
+        mode: "0600"
+      register: _sshd_dropin
+
+    - name: Validate sshd configuration
+      ansible.builtin.command:
+        cmd: sshd -t
+      register: _sshd_test
+      changed_when: false
+      when: _sshd_dropin is changed
+
+    - name: Fail when sshd configuration is invalid
+      ansible.builtin.assert:
+        that:
+          - _sshd_test.rc == 0
+        fail_msg: >-
+          sshd -t failed. {{ _sshd_test.stderr | default('') }}
+      when: _sshd_dropin is changed
+
+    - name: Request sshd restart after a valid drop-in
+      ansible.builtin.debug:
+        msg: sshd configuration validated
+      changed_when: true
+      notify: restart sshd
+      when: _sshd_dropin is changed
+  rescue:
+    - name: Remove invalid SSH PQC drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/50-pqc-hardening.conf
+        state: absent
+      when:
+        - _sshd_test is defined
+        - _sshd_test.rc is defined
+        - _sshd_test.rc != 0
+
+    - name: Report SSH drop-in failure
+      ansible.builtin.fail:
+        msg: >-
+          SSH PQC drop-in was not left in place.
+          {% if _sshd_test is defined and _sshd_test.rc is defined and _sshd_test.rc != 0 %}
+          sshd -t failed and /etc/ssh/sshd_config.d/50-pqc-hardening.conf was removed.
+          {% else %}
+          The drop-in task failed before validation.
+          {% endif %}

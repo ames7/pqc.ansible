@@ -1,0 +1,14 @@
+---
+- name: Restart sshd
+  ansible.builtin.systemd:
+    name: sshd
+    state: restarted
+  async: 30
+  poll: 0
+  listen: restart sshd
+
+- name: Wait for SSH after sshd restart
+  ansible.builtin.wait_for_connection:
+    delay: 5
+    timeout: 60
+  listen: restart sshd

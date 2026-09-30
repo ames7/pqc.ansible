@@ -1,0 +1,68 @@
+---
+- name: Initialize sshd report fields
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines: []
+    pqc_sshd_crypto_lines_commented: []
+  when: pqc_collect_sshd | bool
+
+- name: Slurp sshd_config
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config
+  register: pqc_sshd_slurp
+  when: pqc_collect_sshd | bool
+  failed_when: false
+
+- name: Parse active crypto-related lines from the main sshd_config
+  ansible.builtin.set_fact:
+    _pqc_sshd_file_crypto_lines: >-
+      {{
+        pqc_sshd_slurp.content | b64decode | split('\n')
+        | select('regex', '^(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms)\s')
+        | list
+      }}
+  when:
+    - pqc_collect_sshd | bool
+    - pqc_sshd_slurp.content is defined
+    - not (pqc_sshd_slurp.failed | default(false))
+
+- name: Parse commented crypto-related sshd lines
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines_commented: >-
+      {{
+        pqc_sshd_slurp.content | b64decode | split('\n')
+        | select('regex', '^\s*#\s*(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms)\s')
+        | list
+      }}
+  when:
+    - pqc_collect_sshd | bool
+    - pqc_sshd_slurp.content is defined
+    - not (pqc_sshd_slurp.failed | default(false))
+
+- name: Read effective sshd configuration
+  ansible.builtin.command:
+    cmd: sshd -T
+  register: pqc_sshd_effective
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_sshd | bool
+
+- name: Record effective sshd crypto directives
+  ansible.builtin.set_fact:
+    _pqc_sshd_effective_lines: >-
+      {{
+        pqc_sshd_effective.stdout_lines | default([])
+        | select('match', '^(kexalgorithms|ciphers|macs|hostkeyalgorithms) ')
+        | map('regex_replace', '^kexalgorithms ', 'KexAlgorithms ')
+        | map('regex_replace', '^ciphers ', 'Ciphers ')
+        | map('regex_replace', '^macs ', 'MACs ')
+        | map('regex_replace', '^hostkeyalgorithms ', 'HostKeyAlgorithms ')
+        | list
+      }}
+  when: pqc_collect_sshd | bool
+
+- name: Prefer effective sshd crypto lines so drop-ins are visible
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines: >-
+      {{ (_pqc_sshd_effective_lines | default([]))
+         + (_pqc_sshd_file_crypto_lines | default([])) }}
+  when: pqc_collect_sshd | bool

@@ -1,0 +1,16 @@
+# Empty base keeps the active policy and appends :PQC.
+# Set a base such as FUTURE and remediate_crypto_policy_subpolicy_only: false to replace it.
+remediate_crypto_policy_base: ""
+remediate_crypto_policy_subpolicies:
+  - PQC
+remediate_crypto_policy_subpolicy_only: true
+
+# Retired. The PQC subpolicy selects TLS groups. Kept so older extra vars still validate.
+remediate_crypto_openssl_conf: false
+remediate_crypto_openssl_groups: ""
+remediate_crypto_openssl_conf_path: /etc/pki/tls/openssl.cnf
+
+remediate_crypto_restart_services:
+  - sshd
+
+remediate_crypto_dry_run: false

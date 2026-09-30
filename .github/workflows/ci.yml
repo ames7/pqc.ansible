@@ -1,0 +1,75 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanity:
+    name: "Sanity (ansible-core ${{ matrix.ansible }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ansible: ["2.16", "2.17", "2.18"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ansible_collections/pqc/ansible
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ansible-core
+        run: pip install "ansible-core~=${{ matrix.ansible }}.0"
+
+      - name: Run ansible-test sanity
+        working-directory: ansible_collections/pqc/ansible
+        run: ansible-test sanity --docker --python 3.11 plugins/
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ansible-lint
+        run: pip install ansible-lint "ansible-core~=2.17.0"
+
+      - name: Run ansible-lint (production profile)
+        run: ansible-lint --profile production
+
+  units:
+    name: "Unit tests (ansible-core ${{ matrix.ansible }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ansible: ["2.16", "2.17", "2.18"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ansible_collections/pqc/ansible
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install "ansible-core~=${{ matrix.ansible }}.0" pytest
+
+      - name: Run unit tests
+        working-directory: ansible_collections/pqc/ansible
+        run: pytest tests/unit/ -v
