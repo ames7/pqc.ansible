@@ -13,9 +13,6 @@
 
   roles:
     - role: pqc.ansible.crypto_posture_snapshot
-      vars:
-        pqc_write_html_report: "{{ pqc_write_html_report | default(false) | bool }}"
-        pqc_write_cbom: "{{ pqc_write_cbom | default(false) | bool }}"
 
 - name: Normalize and build CBOM on the controller
   hosts: localhost

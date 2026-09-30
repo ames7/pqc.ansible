@@ -15,6 +15,7 @@
 - name: Configure AAP job templates for pqc.ansible
   hosts: localhost
   connection: local
+  become: false
   gather_facts: false
 
   tasks:
