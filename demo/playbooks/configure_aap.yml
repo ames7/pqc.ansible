@@ -42,19 +42,32 @@
           - demo_project_name | length > 0
           - demo_inventory_name | length > 0
           - demo_ssh_credential_name | length > 0
+          - demo_target_hosts | length > 0
+        fail_msg: >-
+          Copy demo/group_vars/all.yml.example. Pass demo_ssh_private_key when
+          creating a machine credential. Pass demo_vault_addr and demo_vault_token
+          when demo_configure_vault is true. Do not commit secrets.
+
+    - name: Require a private key when creating the machine credential
+      ansible.builtin.assert:
+        that:
           - demo_ssh_username | length > 0
           - demo_ssh_private_key is defined
           - demo_ssh_private_key | length > 0
+        fail_msg: Pass demo_ssh_username and demo_ssh_private_key. Do not commit the key.
+      when: demo_create_machine_credential | default(true) | bool
+
+    - name: Require Vault settings when configuring issuance
+      ansible.builtin.assert:
+        that:
           - demo_vault_credential_type_name | length > 0
           - demo_vault_credential_name | length > 0
-          - demo_target_hosts | length > 0
           - demo_vault_addr is defined
           - demo_vault_addr | length > 0
           - demo_vault_token is defined
           - demo_vault_token | length > 0
-        fail_msg: >-
-          Copy demo/group_vars/all.yml.example and pass demo_ssh_private_key,
-          demo_vault_addr, and demo_vault_token as extra vars. Do not commit them.
+        fail_msg: Pass demo_vault_addr and demo_vault_token. Do not commit the token.
+      when: demo_configure_vault | default(true) | bool
 
     - name: Create the project
       ansible.controller.project:
@@ -63,6 +76,7 @@
         scm_type: git
         scm_url: "{{ demo_scm_url }}"
         scm_branch: "{{ demo_scm_branch }}"
+        scm_credential: "{{ demo_scm_credential_name | default(omit) }}"
         scm_update_on_launch: true
         state: present
 
@@ -74,8 +88,9 @@
 
     - name: Add target hosts
       ansible.controller.host:
-        name: "{{ item }}"
+        name: "{{ item.name if item is mapping else item }}"
         inventory: "{{ demo_inventory_name }}"
+        variables: "{{ item.variables if item is mapping and item.variables is defined else omit }}"
         state: present
       loop: "{{ demo_target_hosts }}"
 
@@ -89,6 +104,7 @@
           ssh_key_data: "{{ demo_ssh_private_key }}"
         state: present
       no_log: true
+      when: demo_create_machine_credential | default(true) | bool
 
     - name: Create the Vault credential type
       ansible.controller.credential_type:
@@ -112,6 +128,7 @@
             vault_addr: "{{ '{{ vault_addr }}' }}"
             vault_token: "{{ '{{ vault_token }}' }}"
         state: present
+      when: demo_configure_vault | default(true) | bool
 
     - name: Create an empty Vault credential
       ansible.controller.credential:
@@ -123,6 +140,7 @@
           vault_token: "{{ demo_vault_token }}"
         state: present
       no_log: true
+      when: demo_configure_vault | default(true) | bool
 
     - name: Create the discovery job template
       ansible.controller.job_template:
@@ -232,3 +250,11 @@
               type: text
               variable: vault_cert_common_name
         state: present
+      when: demo_configure_vault | default(true) | bool
+
+    - name: Sync the project
+      ansible.controller.project_update:
+        name: "{{ demo_project_name }}"
+        organization: "{{ demo_organization }}"
+        wait: true
+        timeout: 900
