@@ -18,11 +18,18 @@
   hosts: all
   become: true
   gather_facts: true
-  vars:
-    pqc_seed_cert_dir: "{{ pqc_seed_cert_dir | default('/etc/pki/tls/certs') }}"
-    pqc_seed_key_dir: "{{ pqc_seed_key_dir | default('/etc/pki/tls/private') }}"
 
   tasks:
+    # A self-referential default (pqc_seed_cert_dir: "{{ pqc_seed_cert_dir |
+    # default(...) }}") in play-level vars recurses infinitely unless an
+    # extra var of the same name is already supplied. set_fact does not
+    # have that problem because pqc_seed_cert_dir is still undefined the
+    # first time this task resolves it.
+    - name: Apply the default seed cert/key directories unless ones were passed in
+      ansible.builtin.set_fact:
+        pqc_seed_cert_dir: "{{ pqc_seed_cert_dir | default('/etc/pki/tls/certs') }}"
+        pqc_seed_key_dir: "{{ pqc_seed_key_dir | default('/etc/pki/tls/private') }}"
+
     - name: Read the active crypto-policy
       ansible.builtin.command:
         cmd: update-crypto-policies --show

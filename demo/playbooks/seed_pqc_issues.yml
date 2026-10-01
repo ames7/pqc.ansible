@@ -12,12 +12,19 @@
   hosts: all
   become: true
   gather_facts: true
-  vars:
-    pqc_seed_cert_dir: "{{ pqc_seed_cert_dir | default('/etc/pki/tls/certs') }}"
-    pqc_seed_key_dir: "{{ pqc_seed_key_dir | default('/etc/pki/tls/private') }}"
-    pqc_seed_cert_common_name: "{{ pqc_seed_cert_common_name | default('pqc-demo.' ~ inventory_hostname) }}"
 
   tasks:
+    # A self-referential default (pqc_seed_cert_dir: "{{ pqc_seed_cert_dir |
+    # default(...) }}") in play-level vars recurses infinitely unless an
+    # extra var of the same name is already supplied. set_fact does not
+    # have that problem because pqc_seed_cert_dir is still undefined the
+    # first time this task resolves it.
+    - name: Apply the default seed cert/key directories unless ones were passed in
+      ansible.builtin.set_fact:
+        pqc_seed_cert_dir: "{{ pqc_seed_cert_dir | default('/etc/pki/tls/certs') }}"
+        pqc_seed_key_dir: "{{ pqc_seed_key_dir | default('/etc/pki/tls/private') }}"
+        pqc_seed_cert_common_name: "{{ pqc_seed_cert_common_name | default('pqc-demo.' ~ inventory_hostname) }}"
+
     - name: Create the demo key and certificate directories
       ansible.builtin.file:
         path: "{{ item }}"
