@@ -38,6 +38,11 @@ Minor Changes
   ``extra_vars``. Without this, AAP-launched runs have no survey field for
   it and silently skip publishing, so reports never leave the job's
   ephemeral container.
+- Added ``demo/playbooks/demo_cycle.yml`` and a ``PQC Demo Cycle`` job
+  template that chains revert, seed, remediate (for real), and revert
+  again into one repeatable launch instead of three separate job
+  templates. A survey toggle can leave the remediated state in place
+  instead of resetting it.
 
 v0.3.0
 ======

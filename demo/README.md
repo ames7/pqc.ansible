@@ -45,6 +45,14 @@ story over and over without reprovisioning the lab hosts:
    removes the SSH KEX drop-in and nginx TLS snippet, and deletes the
    seeded certificate, so the hosts are back where step 1 started.
 
+**PQC Demo Cycle** automates steps 1, 3, and 5 above (seed, remediate for
+real, revert) as a single repeatable launch — run **PQC Discovery** before
+and after it to narrate the "before"/"after" state as usual, but you no
+longer click through three separate job templates between demo runs. It
+resets hosts back to baseline at the end by default; set its "Leave
+remediated state" survey answer to `true` to skip that final reset and
+leave the fix in place for inspection.
+
 ## What the job templates do
 
 | Template | Playbook | Vault |
@@ -53,6 +61,7 @@ story over and over without reprovisioning the lab hosts:
 | PQC Remediation | `demo/playbooks/remediate_pqc.yml` | No |
 | Seed PQC Demo Issues | `demo/playbooks/seed_pqc_issues.yml` | No |
 | Revert PQC Demo State | `demo/playbooks/revert_pqc_state.yml` | No |
+| PQC Demo Cycle | `demo/playbooks/demo_cycle.yml` | No |
 | Issue classical certificate | `demo/playbooks/issue_certificate.yml` | Yes |
 
 PQC remediation appends the `PQC` crypto-policy subpolicy when that module is installed, prepends SSH KEX algorithms OpenSSH actually supports, and sets nginx TLS groups that OpenSSL advertises. It does not reissue certificates. A classical Vault certificate still fails the PQC certificate checks.

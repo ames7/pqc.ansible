@@ -305,6 +305,41 @@
         job_type: run
         state: present
 
+    - name: Create the demo cycle job template
+      # Chains revert -> seed -> remediate (for real, not dry-run) -> revert
+      # into one repeatable launch, so a presenter does not have to click
+      # through three separate job templates between demo runs.
+      ansible.controller.job_template:
+        name: PQC Demo Cycle
+        organization: "{{ demo_organization }}"
+        project: "{{ demo_project_name }}"
+        inventory: "{{ demo_inventory_name }}"
+        playbook: demo/playbooks/demo_cycle.yml
+        execution_environment: "{{ demo_ee_name }}"
+        credentials:
+          - "{{ demo_ssh_credential_name }}"
+        job_type: run
+        extra_vars:
+          pqc_demo_leave_remediated: false
+        survey_enabled: true
+        survey_spec:
+          name: PQC demo cycle
+          description: Leave the fix in place instead of resetting for the next run.
+          spec:
+            - question_name: Leave remediated state
+              question_description: >-
+                false resets hosts back to baseline at the end, ready for
+                the next demo. true leaves the remediated state in place
+                for inspection.
+              required: true
+              type: multiplechoice
+              variable: pqc_demo_leave_remediated
+              default: "false"
+              choices:
+                - "false"
+                - "true"
+        state: present
+
     - name: Create the classical certificate job template
       ansible.controller.job_template:
         name: Issue classical certificate
