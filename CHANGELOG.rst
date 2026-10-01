@@ -43,6 +43,14 @@ Minor Changes
   again into one repeatable launch instead of three separate job
   templates. A survey toggle can leave the remediated state in place
   instead of resetting it.
+- Fixed the same infinite-recursion self-referential ``vars:`` bug as
+  ``discover.yml`` in ``seed_pqc_issues.yml`` and ``revert_pqc_state.yml``.
+  Caught live via the new PQC Demo Cycle job template, their first real
+  execution.
+- ``configure_aap.yml`` sets ``limit: all:!<report host>`` on PQC
+  Remediation, Seed PQC Demo Issues, Revert PQC Demo State, and PQC Demo
+  Cycle when ``demo_report_publish_host`` is set, so the report host is
+  never itself seeded, remediated, or reverted.
 
 v0.3.0
 ======

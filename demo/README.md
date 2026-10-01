@@ -53,6 +53,14 @@ resets hosts back to baseline at the end by default; set its "Leave
 remediated state" survey answer to `true` to skip that final reset and
 leave the fix in place for inspection.
 
+`seed_pqc_issues.yml`, `remediate_pqc.yml`, and `revert_pqc_state.yml` all
+target `hosts: all`, unlike `discover.yml`, which already excludes
+`pqc_report_publish_host`. When `demo_report_publish_host` is set,
+`configure_aap.yml` sets a matching `limit: all:!<report host>` on **PQC
+Remediation**, **Seed PQC Demo Issues**, **Revert PQC Demo State**, and
+**PQC Demo Cycle**, so the report host is never seeded, remediated, or
+reverted — it only ever receives published reports.
+
 ## What the job templates do
 
 | Template | Playbook | Vault |

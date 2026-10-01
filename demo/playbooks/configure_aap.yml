@@ -241,6 +241,16 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        # remediate.yml targets "hosts: all" with no concept of a report
+        # host (it is a collection-level playbook, not demo-specific), so
+        # the demo layer excludes the report host here via AAP's limit
+        # instead of templating it into the playbook itself.
+        limit: >-
+          {{
+            ('all:!' ~ demo_report_publish_host)
+            if (demo_report_publish_host | default('')) | length > 0
+            else omit
+          }}
         extra_vars:
           remediate_crypto_dry_run: true
           remediate_nginx_dry_run: true
@@ -290,6 +300,14 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        # Exclude the report host (see "Create the PQC remediation job
+        # template" above) -- it serves reports, it is not a demo target.
+        limit: >-
+          {{
+            ('all:!' ~ demo_report_publish_host)
+            if (demo_report_publish_host | default('')) | length > 0
+            else omit
+          }}
         state: present
 
     - name: Create the revert demo state job template
@@ -303,6 +321,14 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        # Exclude the report host (see "Create the PQC remediation job
+        # template" above) -- it serves reports, it is not a demo target.
+        limit: >-
+          {{
+            ('all:!' ~ demo_report_publish_host)
+            if (demo_report_publish_host | default('')) | length > 0
+            else omit
+          }}
         state: present
 
     - name: Create the demo cycle job template
@@ -319,6 +345,14 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        # Exclude the report host (see "Create the PQC remediation job
+        # template" above) -- it serves reports, it is not a demo target.
+        limit: >-
+          {{
+            ('all:!' ~ demo_report_publish_host)
+            if (demo_report_publish_host | default('')) | length > 0
+            else omit
+          }}
         extra_vars:
           pqc_demo_leave_remediated: false
         survey_enabled: true
