@@ -11,6 +11,12 @@
 #   demo_ssh_username, demo_ssh_private_key, demo_target_hosts
 #
 # demo_ssh_private_key is a secret. Pass it at runtime. Do not commit it.
+#
+# Optional: demo_report_publish_host, demo_report_publish_dest. When set,
+# PQC Discovery always publishes its rendered reports to that host (added
+# to the same inventory) under demo_report_publish_dest — without this,
+# every discovery run writes its report inside the job's ephemeral
+# container and it is gone once the job finishes.
 
 - name: Configure AAP job templates for pqc.ansible
   hosts: localhost
@@ -95,6 +101,17 @@
         state: present
       loop: "{{ demo_target_hosts }}"
 
+    - name: Add the report-publish host to the inventory
+      # discover.yml's publish play targets pqc_report_publish_host by name.
+      # That name has to exist in this job's inventory or the play finds no
+      # hosts and silently skips, which is why reports stop reaching the
+      # report host if this is missed.
+      ansible.controller.host:
+        name: "{{ demo_report_publish_host }}"
+        inventory: "{{ demo_inventory_name }}"
+        state: present
+      when: demo_report_publish_host | default('') | length > 0
+
     - name: Create the SSH credential
       ansible.controller.credential:
         name: "{{ demo_ssh_credential_name }}"
@@ -154,6 +171,18 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        # Only add these keys when a publish host was actually supplied.
+        # Setting pqc_report_publish_host to an empty string (rather than
+        # leaving it undefined) makes discover.yml's "hosts: {{
+        # pqc_report_publish_host | default(...) }}" pattern evaluate to an
+        # empty string and crash every run with "hosts cannot have empty
+        # values" — so combine() only adds the key when it is non-empty.
+        extra_vars: >-
+          {{
+            {}
+            | combine({'pqc_report_publish_host': demo_report_publish_host} if (demo_report_publish_host | default('')) | length > 0 else {})
+            | combine({'pqc_report_publish_dest': demo_report_publish_dest} if (demo_report_publish_dest | default('')) | length > 0 else {})
+          }}
         survey_enabled: true
         survey_spec:
           name: PQC discovery

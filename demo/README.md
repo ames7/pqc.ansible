@@ -100,6 +100,17 @@ default `/var/www/reports/pqc`) to copy the rendered directory to a host
 your inventory already includes, for example a lab host already serving
 other reports over nginx.
 
+**Running from AAP:** `pqc_report_publish_host` is not a survey question —
+PQC Discovery's survey only covers Write CFF/CBOM/HTML report and the LLM
+key. Without it set, every run still renders a report, but inside the
+job's ephemeral container, which is deleted when the job finishes —
+nothing reaches your report host and it will look like reports "stop
+updating" even though discovery keeps succeeding. Set
+`demo_report_publish_host` (and optionally `demo_report_publish_dest`) in
+your `configure_aap.yml` vars and re-run it: that adds the host to the
+inventory and bakes `pqc_report_publish_host` into the job template's
+`extra_vars`, so every future PQC Discovery run publishes automatically.
+
 Each publish lands under its own timestamped `runs/<run_id>/` directory
 instead of overwriting the previous run, and `discover.yml` regenerates
 `{{ pqc_report_publish_dest }}/index.html` as a run-history page: a table

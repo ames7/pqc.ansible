@@ -32,6 +32,12 @@ Minor Changes
   (``pqc_llm_api_key``) to explain the security impact of failing CFF
   findings and add that explanation to the fleet report. Skipped entirely
   when no key is supplied.
+- ``demo/playbooks/configure_aap.yml`` accepts ``demo_report_publish_host``/
+  ``demo_report_publish_dest`` to add the report host to the inventory and
+  bake ``pqc_report_publish_host`` into the PQC Discovery job template's
+  ``extra_vars``. Without this, AAP-launched runs have no survey field for
+  it and silently skip publishing, so reports never leave the job's
+  ephemeral container.
 
 v0.3.0
 ======

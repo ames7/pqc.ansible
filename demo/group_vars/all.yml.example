@@ -13,6 +13,12 @@ demo_vault_credential_name: PQC Vault token
 demo_target_hosts:
   - rhel-target.example.com
 
+# Optional. When set, PQC Discovery always publishes rendered reports to
+# this host (added to the same inventory) instead of leaving them in the
+# job's ephemeral container.
+# demo_report_publish_host: reports.example.com
+# demo_report_publish_dest: /var/www/reports/pqc
+
 # Pass these at runtime. Do not store them in this file.
 # demo_ssh_private_key
 # demo_vault_addr
