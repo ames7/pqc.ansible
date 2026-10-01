@@ -19,6 +19,19 @@ Minor Changes
   match PQC tokens, including ``sntrup``.
 - AAP Controller demo playbooks live under ``demo/``. Collection tarballs
   omit that directory.
+- Per-host and fleet HTML reports can now include CFF findings and CBOM
+  components when ``pqc_write_cff``/``pqc_write_cbom`` are set alongside
+  ``pqc_write_html_report`` in ``demo/playbooks/discover.yml``.
+- ``demo/playbooks/discover.yml`` can publish rendered reports to another
+  host (``pqc_report_publish_host``) under a timestamped ``runs/`` directory,
+  with a generated run-history page linking to each run's fleet report.
+- Added ``demo/playbooks/seed_pqc_issues.yml`` and
+  ``demo/playbooks/revert_pqc_state.yml`` to seed a classical certificate
+  for demos and revert PQC remediation/seeded state afterward.
+- ``demo/playbooks/discover.yml`` can optionally ask an LLM
+  (``pqc_llm_api_key``) to explain the security impact of failing CFF
+  findings and add that explanation to the fleet report. Skipped entirely
+  when no key is supplied.
 
 v0.3.0
 ======

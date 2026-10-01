@@ -177,6 +177,28 @@
               choices:
                 - "false"
                 - "true"
+            - question_name: Write HTML report
+              question_description: >-
+                Render a per-host and fleet HTML report under pqc_report_dir,
+                including CFF findings and CBOM components when those are enabled above.
+              required: true
+              type: multiplechoice
+              variable: pqc_write_html_report
+              default: "true"
+              choices:
+                - "true"
+                - "false"
+            - question_name: LLM API key
+              question_description: >-
+                Optional. When set (and Write CFF is true), asks an LLM at
+                pqc_llm_api_url to explain the security impact of the
+                fleet's failing findings and adds it to the fleet report.
+                Leave blank to skip. Never typed here in plain text in
+                shared screenshots — this is a password-type survey field.
+              required: false
+              type: password
+              variable: pqc_llm_api_key
+              default: ""
         state: present
 
     - name: Create the PQC remediation job template
@@ -226,6 +248,32 @@
               choices:
                 - "true"
                 - "false"
+        state: present
+
+    - name: Create the seed demo issues job template
+      ansible.controller.job_template:
+        name: Seed PQC Demo Issues
+        organization: "{{ demo_organization }}"
+        project: "{{ demo_project_name }}"
+        inventory: "{{ demo_inventory_name }}"
+        playbook: demo/playbooks/seed_pqc_issues.yml
+        execution_environment: "{{ demo_ee_name }}"
+        credentials:
+          - "{{ demo_ssh_credential_name }}"
+        job_type: run
+        state: present
+
+    - name: Create the revert demo state job template
+      ansible.controller.job_template:
+        name: Revert PQC Demo State
+        organization: "{{ demo_organization }}"
+        project: "{{ demo_project_name }}"
+        inventory: "{{ demo_inventory_name }}"
+        playbook: demo/playbooks/revert_pqc_state.yml
+        execution_environment: "{{ demo_ee_name }}"
+        credentials:
+          - "{{ demo_ssh_credential_name }}"
+        job_type: run
         state: present
 
     - name: Create the classical certificate job template
