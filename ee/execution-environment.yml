@@ -10,6 +10,11 @@
 # PQC discovery uses native OS tools (openssl, ssh-keygen, ss, update-crypto-policies)
 # that are already present on RHEL targets. The EE needs the collection dependencies
 # and the pqc.ansible collection itself.
+#
+# Windows discovery (crypto_posture_snapshot_windows) connects over WinRM via
+# the ansible.windows collection, whose winrm connection plugin requires
+# pywinrm to be importable in this EE -- without it, every task against a
+# WinRM-connected host fails with "winrm or requests is not installed".
 
 version: 3
 
@@ -27,6 +32,7 @@ dependencies:
   galaxy: requirements.yml
   python:
     - hvac>=2.1.0
+    - pywinrm>=0.4.3
   system: []
 
 additional_build_steps:
@@ -39,5 +45,12 @@ additional_build_steps:
       "import OpenSSL; print('pyOpenSSL:', OpenSSL.__version__)"
       2>/dev/null || echo 'pyOpenSSL: not installed (optional)'
     - >-
+      RUN python3 -c
+      "import winrm; print('pywinrm:', winrm.__version__)"
+      2>/dev/null || echo 'pywinrm: not installed (required for Windows discovery)'
+    - >-
       RUN ansible-galaxy collection list pqc.ansible
+      2>/dev/null || echo 'Collection: install via requirements.yml'
+    - >-
+      RUN ansible-galaxy collection list ansible.windows
       2>/dev/null || echo 'Collection: install via requirements.yml'
