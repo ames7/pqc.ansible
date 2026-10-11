@@ -1,0 +1,15 @@
+---
+- name: Collect Windows OS facts
+  ansible.builtin.import_tasks: os_facts.yml
+
+- name: Check Schannel TLS supported groups
+  ansible.builtin.import_tasks: tls_groups.yml
+
+- name: Check OpenSSH for Windows PQC KEX support
+  ansible.builtin.import_tasks: openssh.yml
+
+- name: Scan the Windows certificate store
+  ansible.builtin.import_tasks: certificates.yml
+
+- name: Build consolidated cryptographic posture report
+  ansible.builtin.import_tasks: report.yml

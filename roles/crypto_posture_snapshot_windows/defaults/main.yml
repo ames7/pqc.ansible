@@ -1,0 +1,8 @@
+---
+pqc_collect_windows_os_facts: true
+pqc_collect_windows_tls: true
+pqc_collect_windows_openssh: true
+pqc_collect_windows_certs: true
+
+pqc_windows_cert_store_paths:
+  - 'Cert:\LocalMachine\My'

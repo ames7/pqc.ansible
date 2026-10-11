@@ -1,0 +1,74 @@
+---
+- name: Initialize Windows certificate scan results
+  ansible.builtin.set_fact:
+    pqc_windows_certificates: []
+  when: pqc_collect_windows_certs | bool
+
+- name: Enumerate certificates in the configured certificate stores
+  ansible.windows.win_shell: >-
+    Get-ChildItem {{ item | quote }} | ForEach-Object {
+      [PSCustomObject]@{
+        Thumbprint = $_.Thumbprint
+        Subject = $_.Subject
+        Issuer = $_.Issuer
+        NotAfter = $_.NotAfter.ToString('o')
+        SignatureAlgorithm = $_.SignatureAlgorithm.FriendlyName
+        PublicKeyAlgorithm = $_.PublicKey.Oid.FriendlyName
+        PublicKeyBitLength = $_.PublicKey.Key.KeySize
+      }
+    } | ConvertTo-Json -Compress
+  loop: "{{ pqc_windows_cert_store_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_windows_cert_scan
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_windows_certs | bool
+
+# ConvertTo-Json collapses a single-element array to a bare object, so a
+# store with exactly one certificate returns "{...}" rather than "[{...}]".
+- name: Normalize each certificate store's raw JSON into a per-store list
+  ansible.builtin.set_fact:
+    _pqc_windows_certs_per_store: "{{ _pqc_windows_certs_per_store | default([]) + [_normalized] }}"
+  vars:
+    _raw: "{{ item.stdout | default('[]') | trim | default('[]', true) | from_json }}"
+    _normalized: "{{ [_raw] if _raw is mapping else (_raw | default([])) }}"
+  loop: "{{ _pqc_windows_cert_scan.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('') }}"
+  when:
+    - pqc_collect_windows_certs | bool
+    - item.rc is defined
+    - item.rc == 0
+
+- name: Flatten all per-store certificate lists into one list
+  ansible.builtin.set_fact:
+    _pqc_windows_certs_flat: "{{ _pqc_windows_certs_per_store | default([]) | sum(start=[]) }}"
+  when: pqc_collect_windows_certs | bool
+
+# FriendlyName vocabulary ("RSA", "ECDSA_P256", ...) differs from the
+# OpenSSL OID names the Linux certificates.yml risk classification uses,
+# so this is a separate, Windows-specific mapping, not a shared lookup.
+- name: Classify and record each Windows certificate entry
+  ansible.builtin.set_fact:
+    pqc_windows_certificates: "{{ pqc_windows_certificates + [_entry] }}"
+  loop: "{{ _pqc_windows_certs_flat | default([]) }}"
+  loop_control:
+    label: "{{ item.Thumbprint | default('unknown') }}"
+  vars:
+    _pub_algo: "{{ item.PublicKeyAlgorithm | default('unknown') }}"
+    _risk: >-
+      {% set a = _pub_algo | lower %}
+      {% if a in ['ml-dsa', 'mldsa', 'dilithium', 'sphincs', 'slh-dsa', 'slhdsa'] %}quantum_safe
+      {% elif a in ['rsa', 'dsa', 'ecdsa', 'ecdsa_p256', 'ecdsa_p384', 'ecdsa_p521', 'id-ecpublickey'] %}quantum_vulnerable
+      {% else %}unknown{% endif %}
+    _entry:
+      path: "Cert:\\LocalMachine\\My\\{{ item.Thumbprint | default('unknown') }}"
+      subject: "{{ item.Subject | default('unknown') }}"
+      issuer: "{{ item.Issuer | default('unknown') }}"
+      expires: "{{ item.NotAfter | default('unknown') }}"
+      signature_algorithm: "{{ item.SignatureAlgorithm | default('unknown') }}"
+      public_key_algorithm: "{{ _pub_algo }}"
+      public_key_size: "{{ item.PublicKeyBitLength | default(0) | int }}"
+      risk: "{{ _risk | trim }}"
+  when: pqc_collect_windows_certs | bool

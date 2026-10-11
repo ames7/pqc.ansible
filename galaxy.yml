@@ -34,6 +34,7 @@ dependencies:
   ansible.posix: ">=1.5.0"
   community.general: ">=5.0.0"
   community.hashi_vault: ">=6.0.0"
+  ansible.windows: ">=2.0.0"
 repository: https://github.com/nmartins0611/pqc.ansible
 documentation: https://github.com/nmartins0611/pqc.ansible
 homepage: https://github.com/nmartins0611/pqc.ansible

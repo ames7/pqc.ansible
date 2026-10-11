@@ -10,6 +10,15 @@ Unreleased
 Minor Changes
 --------------
 
+- Added ``crypto_posture_snapshot_windows``, a read-only Windows discovery
+  role over WinRM: Schannel TLS supported groups (``Get-TlsEccCurve``) for
+  ML-KEM hybrids, OpenSSH for Windows install/version state, and the
+  certificate store. Produces a ``pqc_crypto_report`` fact with
+  ``windows_tls_groups``/``windows_openssh``/``windows_certificates`` keys
+  designed to plug into the existing ``normalize_pqc``/``generate_cbom``
+  modules without changes to the Linux-oriented evaluators. Normalization
+  support for those keys and a matching Schannel remediation role are not
+  included yet.
 - PQC remediation is crypto-policy, SSH hybrid KEX, and nginx TLS groups.
   Vault certificate issuance is a separate classical path and does not
   change certificate findings.

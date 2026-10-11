@@ -1,0 +1,20 @@
+---
+# No os_distribution/os_version/system_certificates keys are set here on
+# purpose: those keys are read by the Linux-oriented evaluators in
+# normalize_pqc.py (evaluate_os_version, evaluate_certificates, ...), and
+# a Windows version string in a RHEL-shaped check would produce a
+# misleading finding. The windows_* keys below are meant to be read by
+# their own dedicated evaluators (evaluate_windows_*) instead.
+- name: Assemble Windows cryptographic posture report
+  ansible.builtin.set_fact:
+    pqc_crypto_report:
+      host: "{{ inventory_hostname }}"
+      collected_at: "{{ ansible_date_time.iso8601 }}"
+      platform: windows
+      windows_os_name: "{{ pqc_windows_os_name | default('unknown') }}"
+      windows_os_version: "{{ pqc_windows_os_version | default('unknown') }}"
+      windows_os_build: "{{ pqc_windows_os_build | default('') }}"
+      windows_os_display_version: "{{ pqc_windows_os_display_version | default('') }}"
+      windows_tls_groups: "{{ pqc_windows_tls_groups | default([]) }}"
+      windows_openssh: "{{ pqc_windows_openssh | default({}) }}"
+      windows_certificates: "{{ pqc_windows_certificates | default([]) }}"

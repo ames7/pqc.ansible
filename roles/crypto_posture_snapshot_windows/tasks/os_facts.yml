@@ -1,0 +1,28 @@
+---
+- name: Initialize Windows OS facts
+  ansible.builtin.set_fact:
+    pqc_windows_os_name: "{{ ansible_os_name | default('Windows') }}"
+    pqc_windows_os_version: "{{ ansible_distribution_version | default('unknown') }}"
+    pqc_windows_os_build: ''
+    pqc_windows_os_display_version: ''
+  when: pqc_collect_windows_os_facts | bool
+
+- name: Read the exact build number, UBR, and display version
+  ansible.windows.win_shell: >-
+    $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion';
+    [PSCustomObject]@{ Build = $k.CurrentBuildNumber; UBR = $k.UBR; DisplayVersion = $k.DisplayVersion } | ConvertTo-Json -Compress
+  register: _pqc_windows_build_info
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_windows_os_facts | bool
+
+- name: Record the exact Windows build string
+  ansible.builtin.set_fact:
+    pqc_windows_os_build: "{{ _build.Build }}.{{ _build.UBR }}"
+    pqc_windows_os_display_version: "{{ _build.DisplayVersion | default('') }}"
+  vars:
+    _build: "{{ _pqc_windows_build_info.stdout | default('{}') | from_json }}"
+  when:
+    - pqc_collect_windows_os_facts | bool
+    - _pqc_windows_build_info.rc is defined
+    - _pqc_windows_build_info.rc == 0

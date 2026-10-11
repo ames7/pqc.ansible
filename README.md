@@ -56,6 +56,22 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 | RHEL crypto-policy | Active policy profile, FIPS mode |
 | Packages | OpenSSL and crypto library versions |
 
+The `crypto_posture_snapshot_windows` role scans Windows hosts over WinRM,
+without making changes:
+
+| Category | What it inspects |
+|----------|-----------------|
+| Schannel TLS groups | `Get-TlsEccCurve` for ML-KEM hybrid groups (e.g. `x25519_mlkem768`) |
+| OpenSSH for Windows | Install state, service status, version vs. the first PQC-KEX-capable build |
+| Certificate store | Public key algorithms in `Cert:\LocalMachine\My` |
+
+It produces a `pqc_crypto_report` fact with Windows-specific keys
+(`windows_tls_groups`, `windows_openssh`, `windows_certificates`) designed
+to plug into the same `normalize_pqc`/`generate_cbom` modules used for
+Linux hosts, with no changes required to the Linux-oriented evaluators.
+That normalization and a matching `remediate_schannel_tls` role are not
+included yet.
+
 ### Output Formats
 
 - **Common Findings Format (CFF) v1.0.0** — structured JSON for compliance dashboards
@@ -164,6 +180,7 @@ See `docs/examples/` for complete sample playbooks.
 | Role | Description |
 |------|-------------|
 | `crypto_posture_snapshot` | Read-only discovery across all crypto categories |
+| `crypto_posture_snapshot_windows` | Read-only Windows discovery (Schannel, OpenSSH, certificate store) |
 | `vault_deploy` | Install and configure HashiCorp Vault |
 | `vault_pki_setup` | Root + Intermediate CA hierarchy on Vault |
 | `vault_issue_cert` | Issue certificates from Vault PKI |

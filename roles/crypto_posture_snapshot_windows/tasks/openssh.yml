@@ -1,0 +1,49 @@
+---
+- name: Initialize OpenSSH-for-Windows results
+  ansible.builtin.set_fact:
+    pqc_windows_openssh: {}
+  when: pqc_collect_windows_openssh | bool
+
+- name: Check whether the OpenSSH Server capability is installed
+  ansible.windows.win_shell: >-
+    (Get-WindowsCapability -Online -Name 'OpenSSH.Server*').State | ConvertTo-Json -Compress
+  register: _pqc_windows_openssh_capability
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_windows_openssh | bool
+
+- name: Check the sshd service status
+  ansible.windows.win_service_info:
+    name: sshd
+  register: _pqc_windows_sshd_service
+  when: pqc_collect_windows_openssh | bool
+
+# The DISM capability state is not a reliable "is it installed" signal by
+# itself: a host can have the sshd service present (e.g. installed outside
+# the Windows Capability mechanism) while Get-WindowsCapability reports no
+# matching entry. The sshd service's existence is the stronger signal, so
+# either one being true counts as installed. Verified live: a host with
+# sshd present but service state "stopped" had an empty capability State.
+- name: Determine whether OpenSSH is present on this host
+  ansible.builtin.set_fact:
+    _pqc_windows_openssh_service_state: "{{ (_pqc_windows_sshd_service.services | default([]) | first | default({})).state | default('') }}"
+  when: pqc_collect_windows_openssh | bool
+
+- name: Check the installed OpenSSH client/server version
+  ansible.windows.win_shell: "cmd /c 'ssh -V 2>&1'"
+  register: _pqc_windows_openssh_version_cmd
+  changed_when: false
+  failed_when: false
+  when:
+    - pqc_collect_windows_openssh | bool
+    - >-
+      ("Installed" in (_pqc_windows_openssh_capability.stdout | default('')))
+      or (_pqc_windows_openssh_service_state | default('') | length > 0)
+
+- name: Record OpenSSH-for-Windows facts
+  ansible.builtin.set_fact:
+    pqc_windows_openssh:
+      installed: "{{ ('Installed' in (_pqc_windows_openssh_capability.stdout | default(''))) or (_pqc_windows_openssh_service_state | length > 0) }}"
+      service_status: "{{ _pqc_windows_openssh_service_state | default('not_installed', true) }}"
+      version: "{{ (_pqc_windows_openssh_version_cmd.stdout | default('')) | trim }}"
+  when: pqc_collect_windows_openssh | bool

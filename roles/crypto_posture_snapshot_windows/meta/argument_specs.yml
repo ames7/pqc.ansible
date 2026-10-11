@@ -1,0 +1,41 @@
+---
+argument_specs:
+  main:
+    short_description: Read-only PQC cryptographic posture discovery for Windows
+    description:
+      - Scans Windows hosts for cryptographic assets and evaluates PQC readiness.
+      - Uses only native Windows/PowerShell tools (Schannel TLS cmdlets, the
+        certificate store, and OpenSSH for Windows). Makes no changes to
+        target systems.
+      - Produces a pqc_crypto_report fact with Windows-specific keys
+        (windows_tls_groups, windows_openssh, windows_certificates) intended
+        to plug into the collection's normalize_pqc and generate_cbom
+        modules without any changes to the Linux-oriented evaluators.
+    options:
+      pqc_collect_windows_os_facts:
+        type: bool
+        default: true
+        description: Record the Windows OS name, version, and build/UBR.
+      pqc_collect_windows_tls:
+        type: bool
+        default: true
+        description: >-
+          Check Schannel's enabled TLS supported groups (Get-TlsEccCurve)
+          for post-quantum ML-KEM hybrid groups.
+      pqc_collect_windows_openssh:
+        type: bool
+        default: true
+        description: >-
+          Check whether OpenSSH Server for Windows is installed and its
+          version against the first Win32-OpenSSH build with PQC KEX
+          support.
+      pqc_collect_windows_certs:
+        type: bool
+        default: true
+        description: Scan the Windows certificate store for public key algorithms.
+      pqc_windows_cert_store_paths:
+        type: list
+        elements: str
+        default:
+          - 'Cert:\LocalMachine\My'
+        description: Certificate store paths to scan for certificates.
