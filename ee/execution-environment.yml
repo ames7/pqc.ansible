@@ -39,6 +39,12 @@ additional_build_steps:
   prepend_final:
     - ENV PYCMD=/usr/bin/python3.12
   append_final:
+    # OPA binary for CBOM policy evaluation (ingest_cbom, policy_engine=opa).
+    # Pin to a release; import rego.v1 in the policy needs OPA >= 0.68.
+    - RUN curl -sSL -o /usr/local/bin/opa https://openpolicyagent.org/downloads/v1.0.0/opa_linux_amd64_static && chmod 0755 /usr/local/bin/opa
+    - >-
+      RUN opa version
+      2>/dev/null || echo 'OPA: not installed (optional; CBOM policy_engine=opa needs it)'
     - RUN echo "=== PQC Ansible EE Build Info ==="
     - >-
       RUN python3 -c

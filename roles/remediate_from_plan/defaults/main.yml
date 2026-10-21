@@ -1,0 +1,5 @@
+---
+# Remediation plan produced by pqc.ansible.ingest_cbom. Each entry:
+#   role, available (bool), automation (ansible|manual), disruption,
+#   hosts (list), rule_ids (list)
+remediate_from_plan_plan: []

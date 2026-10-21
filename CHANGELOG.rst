@@ -10,6 +10,23 @@ Unreleased
 Minor Changes
 --------------
 
+- Added ``ingest_cbom``, a module that evaluates a CycloneDX CBOM
+  (specVersion 1.6 or 1.7) — or the collection's own CFF findings JSON —
+  against the PQC readiness profile with an OPA Rego policy
+  (``policies/cbom_pqc.rego``) and maps every failed condition to a
+  remediation role. Evaluation prefers OPA when the ``opa`` binary or an
+  ``opa_endpoint`` is configured and falls back to a built-in Python
+  evaluation that mirrors the policy rule for rule. Each finding carries
+  ``automation: ansible`` (correctable by the collection) or
+  ``automation: manual`` (needs vendor action or a PQC CA, report-only),
+  and the condition-to-role mapping is overridable with
+  ``remediation_map``.
+- Added ``remediate_from_plan``, a role that applies the automatable
+  portion of an ``ingest_cbom`` remediation plan per host and reports
+  manual interventions, and ``playbooks/remediate_from_cbom.yml``, a
+  3-play flow (ingest → apply → validate).
+- The execution environment installs the ``opa`` binary so
+  ``ingest_cbom`` with ``policy_engine=opa`` works out of the box.
 - Added ``crypto_posture_snapshot_windows``, a read-only Windows discovery
   role over WinRM: Schannel TLS supported groups (``Get-TlsEccCurve``) for
   ML-KEM hybrids, OpenSSH for Windows install/version state, and the

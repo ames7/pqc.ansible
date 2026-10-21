@@ -8,7 +8,7 @@ Evaluates cryptographic posture across 8 categories using native OS tools, produ
 |----------|-------|
 | **Namespace** | `pqc` |
 | **Collection** | `ansible` |
-| **Version** | 0.3.0 |
+| **Version** | 0.4.0 |
 | **Platforms** | RHEL 8, RHEL 9, RHEL 10 |
 | **License** | GPL-3.0-or-later |
 | **Requires Ansible** | >= 2.16.0 |
@@ -25,7 +25,7 @@ From source:
 
 ```bash
 ansible-galaxy collection build .
-ansible-galaxy collection install pqc-ansible-0.3.0.tar.gz
+ansible-galaxy collection install pqc-ansible-0.4.0.tar.gz
 ```
 
 ## Dependencies
@@ -79,6 +79,19 @@ included yet.
 - **Common Findings Format (CFF) v1.0.0** — structured JSON for compliance dashboards
 - **CycloneDX v1.6 CBOM** — cryptographic asset inventory conforming to ECMA-424
 - **HTML/PDF reports** — per-host and fleet aggregate reports
+
+### CBOM Ingestion
+
+`pqc.ansible.ingest_cbom` reads a CycloneDX CBOM (specVersion 1.6 or 1.7, from any scanner) — or the collection's own CFF findings — and judges it against the PQC readiness profile with an OPA Rego policy (`policies/cbom_pqc.rego`), with a built-in Python equivalent as fallback. Every evaluated condition gets a pass/fail finding and a remediation mapping:
+
+| Finding automation | Meaning |
+|--------------------|---------|
+| `ansible` | The mapped `pqc.ansible` role can correct it (`remediate_sshd`, `remediate_nginx_tls`, `remediate_crypto_policy`) |
+| `manual` | Needs vendor action or a PQC CA (`upgrade_openssl`, `reissue_certificate_pqc`, `install_pqrpm`, `generate_pqc_ssh_hostkeys`, `configure_tls13`) — report-only |
+
+The condition-to-role mapping is overridable with the `remediation_map` option, so any condition class can point at your own role. `pqc.ansible.remediate_from_plan` applies the automatable portion of the plan and reports the manual portion.
+
+Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS handshake probes) are not evaluated from a CBOM — a CBOM cannot express them; they stay in the discovery path.
 
 ### Remediation
 
@@ -134,7 +147,27 @@ ansible-playbook my_playbook.yml -i inventory.yml
       loop: "{{ groups['all'] | difference(['localhost']) }}"
 ```
 
-### 4. Remediate SSH (no Vault needed)
+### 4. CBOM ingestion and remediation (no Vault needed)
+
+```yaml
+- name: CBOM-driven remediation
+  hosts: all
+  become: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: pqc.ansible.remediate_from_plan
+```
+
+```bash
+ansible-playbook pqc.ansible.remediate_from_cbom \
+  -e pqc_cbom_file=/tmp/cbom-fleet.json \
+  -e remediate_sshd_dry_run=true \
+  -e remediate_nginx_dry_run=true
+```
+
+Evaluates the CBOM with OPA when the `opa` binary (or an OPA server) is available, falls back to the built-in rules otherwise, and applies the automatable portion of the plan.
+
+### 5. Remediate SSH (no Vault needed)
 
 ```yaml
 - name: SSH PQC hardening
@@ -144,7 +177,7 @@ ansible-playbook my_playbook.yml -i inventory.yml
     - pqc.ansible.remediate_sshd
 ```
 
-### 5. PQC remediation
+### 6. PQC remediation
 
 ```bash
 ansible-playbook pqc.ansible.remediate \
@@ -155,7 +188,7 @@ ansible-playbook pqc.ansible.remediate \
 
 Drop the dry-run variables to apply crypto-policy, nginx TLS groups, and SSH KEX.
 
-### 6. Classical certificate from Vault
+### 7. Classical certificate from Vault
 
 ```bash
 ansible-playbook pqc.ansible.issue_certificate \
@@ -176,6 +209,7 @@ See `docs/examples/` for complete sample playbooks.
 |--------|-------------|
 | `normalize_pqc` | Transforms crypto posture data to CFF v1.0.0 JSON |
 | `generate_cbom` | Produces CycloneDX v1.6 CBOM from discovery data |
+| `ingest_cbom` | Evaluates a CycloneDX 1.6/1.7 CBOM with an OPA Rego policy (built-in fallback) and maps failed conditions to remediation roles |
 
 ### Roles
 
@@ -190,6 +224,7 @@ See `docs/examples/` for complete sample playbooks.
 | `remediate_crypto_policy` | Append the PQC crypto-policy subpolicy |
 | `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
 | `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
+| `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
 
 ### Playbooks
 
@@ -197,6 +232,7 @@ See `docs/examples/` for complete sample playbooks.
 |----------|-------------|
 | `pqc_pipeline` | Pipeline-compatible 2-play assessment (Direct POST to Backstage) |
 | `remediate` | Crypto-policy, nginx TLS groups, and SSH KEX |
+| `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |
 | `vault_deploy` | Deploy Vault server |
 | `vault_pki_setup` | Configure PKI CA hierarchy |
@@ -210,6 +246,9 @@ This collection is designed as a compliance profile for the [AAP Compliance Pipe
 ```bash
 # Unit tests
 pytest tests/unit/ -v
+
+# OPA policy tests
+opa test policies/ -v
 
 # Sanity (requires ansible-test)
 ansible-test sanity --docker --python 3.11 plugins/
