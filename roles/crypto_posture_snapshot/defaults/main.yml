@@ -1,6 +1,8 @@
 ---
 pqc_collect_packages: true
+pqc_collect_os_release: true
 pqc_collect_openssl: true
+pqc_collect_web_tls: true
 pqc_collect_nginx_certs: true
 pqc_collect_sshd: true
 pqc_collect_ssh_host_keys: true

@@ -135,6 +135,8 @@
         <section>
             <h2>System Crypto Policy</h2>
             <table>
+                {% set os_release = pqc_crypto_report.os_release | default({}) %}
+                <tr><td style="width:200px; font-weight:600;">OS release</td><td class="mono">{{ os_release.pretty_name | default(os_release.version_id | default('not collected')) }}</td></tr>
                 <tr><td style="width:200px; font-weight:600;">Profile</td><td class="mono">{{ policy.profile | default('unknown') }}</td></tr>
                 <tr><td style="font-weight:600;">FIPS Mode</td><td>
                     {% if policy.fips_enabled | default(false) %}<span class="badge info">Enabled</span>{% else %}<span class="badge unknown">Disabled</span>{% endif %}
@@ -151,6 +153,8 @@
             <h2>OpenSSL Runtime</h2>
             <table>
                 <tr><td style="width:200px; font-weight:600;">Version</td><td class="mono">{{ pqc_crypto_report.openssl_version | default('not found') }}</td></tr>
+                <tr><td style="font-weight:600;">KEM algorithms</td><td class="mono">{{ pqc_crypto_report.openssl_kem_algorithms | default('') | trim | replace('\n', ', ') or 'not collected' }}</td></tr>
+                <tr><td style="font-weight:600;">Providers</td><td class="mono">{{ pqc_crypto_report.openssl_providers | default('') | trim | replace('\n', ' ') or 'not collected' }}</td></tr>
                 <tr><td style="font-weight:600;">PQC Ready</td><td>
                     {% if ns.pqc_groups | length > 0 %}<span class="badge safe">Yes — ML-KEM supported</span>{% else %}<span class="badge vulnerable">No — ML-KEM not available</span>{% endif %}
                 </td></tr>

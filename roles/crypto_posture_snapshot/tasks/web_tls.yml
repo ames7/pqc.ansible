@@ -1,0 +1,129 @@
+---
+- name: Initialize web server TLS protocol facts
+  ansible.builtin.set_fact:
+    pqc_web_servers:
+      nginx:
+        present: false
+        protocol_lines: []
+      httpd:
+        present: false
+        protocol_lines: []
+    pqc_nginx_protocol_lines: []
+    pqc_httpd_protocol_lines: []
+  when: pqc_collect_web_tls | bool
+
+- name: Detect nginx for TLS protocol review
+  ansible.builtin.command:
+    cmd: which nginx
+  register: pqc_web_which_nginx
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_web_tls | bool
+
+- name: Detect Apache for TLS protocol review
+  ansible.builtin.command:
+    cmd: which httpd
+  register: pqc_web_which_httpd
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_web_tls | bool
+
+- name: Record which web servers are installed
+  ansible.builtin.set_fact:
+    pqc_web_servers:
+      nginx:
+        present: "{{ pqc_web_which_nginx.rc | default(1) == 0 }}"
+        protocol_lines: []
+      httpd:
+        present: "{{ pqc_web_which_httpd.rc | default(1) == 0 }}"
+        protocol_lines: []
+  when: pqc_collect_web_tls | bool
+
+- name: Discover nginx configuration files for protocol review
+  ansible.builtin.find:
+    paths: "{{ pqc_nginx_config_root }}"
+    patterns:
+      - "*.conf"
+    recurse: true
+    file_type: file
+  register: pqc_web_nginx_conf_files
+  failed_when: false
+  when:
+    - pqc_collect_web_tls | bool
+    - pqc_web_which_nginx.rc | default(1) == 0
+
+- name: Read nginx configuration files
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ pqc_web_nginx_conf_files.files | default([]) }}"
+  register: pqc_web_nginx_slurps
+  when:
+    - pqc_collect_web_tls | bool
+    - pqc_web_which_nginx.rc | default(1) == 0
+    - (pqc_web_nginx_conf_files.matched | default(0)) | int > 0
+
+- name: Collect nginx ssl_protocols lines
+  ansible.builtin.set_fact:
+    pqc_nginx_protocol_lines: "{{ pqc_nginx_protocol_lines + _found }}"
+  vars:
+    _found: "{{ (nginx_item.content | b64decode) | regex_findall('(?im)^\\s*ssl_protocols\\s+[^;#]+;', multiline=True) }}"
+  loop: "{{ pqc_web_nginx_slurps.results | default([]) }}"
+  loop_control:
+    loop_var: nginx_item
+    label: "{{ nginx_item.item.path | default('nginx conf') }}"
+  when:
+    - pqc_collect_web_tls | bool
+    - nginx_item.content is defined
+    - not (nginx_item.failed | default(false))
+
+- name: Discover Apache configuration files for protocol review
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns:
+      - "*.conf"
+      - "*.config"
+    recurse: true
+    file_type: file
+  loop:
+    - /etc/httpd
+    - /etc/crypto-policies/back-ends
+  register: pqc_web_httpd_conf_finds
+  failed_when: false
+  when:
+    - pqc_collect_web_tls | bool
+    - pqc_web_which_httpd.rc | default(1) == 0
+
+- name: Read Apache configuration files
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ pqc_web_httpd_conf_finds.results | default([]) | selectattr('files', 'defined') | map(attribute='files') | flatten }}"
+  register: pqc_web_httpd_slurps
+  when:
+    - pqc_collect_web_tls | bool
+    - pqc_web_which_httpd.rc | default(1) == 0
+    - (pqc_web_httpd_conf_finds.results | default([]) | selectattr('files', 'defined') | map(attribute='files') | flatten | length) > 0
+
+- name: Collect Apache SSLProtocol lines
+  ansible.builtin.set_fact:
+    pqc_httpd_protocol_lines: "{{ pqc_httpd_protocol_lines + _found }}"
+  vars:
+    _found: "{{ (httpd_item.content | b64decode) | regex_findall('(?im)^\\s*SSLProtocol\\s+\\S[^\\n]*', multiline=True) }}"
+  loop: "{{ pqc_web_httpd_slurps.results | default([]) }}"
+  loop_control:
+    loop_var: httpd_item
+    label: "{{ httpd_item.item.path | default('httpd conf') }}"
+  when:
+    - pqc_collect_web_tls | bool
+    - httpd_item.content is defined
+    - not (httpd_item.failed | default(false))
+
+- name: Store web server TLS protocol lines
+  ansible.builtin.set_fact:
+    pqc_web_servers:
+      nginx:
+        present: "{{ pqc_web_which_nginx.rc | default(1) == 0 }}"
+        protocol_lines: "{{ pqc_nginx_protocol_lines }}"
+      httpd:
+        present: "{{ pqc_web_which_httpd.rc | default(1) == 0 }}"
+        protocol_lines: "{{ pqc_httpd_protocol_lines }}"
+  when: pqc_collect_web_tls | bool

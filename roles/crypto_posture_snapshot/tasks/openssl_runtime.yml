@@ -14,3 +14,19 @@
   changed_when: false
   failed_when: false
   when: pqc_collect_openssl | bool
+
+- name: List OpenSSL KEM algorithms
+  ansible.builtin.command:
+    cmd: openssl list -kem-algorithms
+  register: pqc_openssl_kem_cmd
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_openssl | bool
+
+- name: List OpenSSL providers
+  ansible.builtin.command:
+    cmd: openssl list -providers
+  register: pqc_openssl_providers_cmd
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_openssl | bool

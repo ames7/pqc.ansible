@@ -9,11 +9,19 @@ argument_specs:
       pqc_collect_packages:
         type: bool
         default: true
-        description: Gather OpenSSL and crypto library package versions.
+        description: Gather OpenSSL package versions and RPM signature tooling.
+      pqc_collect_os_release:
+        type: bool
+        default: true
+        description: Read /etc/os-release and classify the release for PQC support.
       pqc_collect_openssl:
         type: bool
         default: true
-        description: Check OpenSSL version and TLS 1.3 group support (ML-KEM).
+        description: Check OpenSSL version, TLS 1.3 groups, KEM algorithms, and providers.
+      pqc_collect_web_tls:
+        type: bool
+        default: true
+        description: Read nginx ssl_protocols and Apache SSLProtocol for a TLS 1.3-only configuration.
       pqc_collect_nginx_certs:
         type: bool
         default: true
@@ -21,7 +29,7 @@ argument_specs:
       pqc_collect_sshd:
         type: bool
         default: true
-        description: Inspect sshd_config for KEX, ciphers, and MACs.
+        description: Inspect effective sshd KEX, host key algorithms, ciphers, and MACs.
       pqc_collect_ssh_host_keys:
         type: bool
         default: true
@@ -33,7 +41,7 @@ argument_specs:
       pqc_collect_tls_services:
         type: bool
         default: true
-        description: Probe active TLS listening ports for cipher and KEX info.
+        description: Probe active TLS listeners for cipher, KEX, and a forced TLS 1.3 handshake.
       pqc_collect_crypto_policy:
         type: bool
         default: true
