@@ -413,6 +413,12 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        extra_vars: >-
+          {{
+            {}
+            | combine({'pqc_report_publish_host': demo_report_publish_host} if (demo_report_publish_host | default('')) | length > 0 else {})
+            | combine({'pqc_report_publish_dest': demo_report_publish_dest} if (demo_report_publish_dest | default('')) | length > 0 else {})
+          }}
         state: present
 
     - name: Create the remediate-and-verify job template
@@ -429,6 +435,12 @@
         credentials:
           - "{{ demo_ssh_credential_name }}"
         job_type: run
+        extra_vars: >-
+          {{
+            {}
+            | combine({'pqc_report_publish_host': demo_report_publish_host} if (demo_report_publish_host | default('')) | length > 0 else {})
+            | combine({'pqc_report_publish_dest': demo_report_publish_dest} if (demo_report_publish_dest | default('')) | length > 0 else {})
+          }}
         survey_enabled: true
         survey_spec:
           name: PQC verify remediation
