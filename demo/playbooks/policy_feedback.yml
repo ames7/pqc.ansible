@@ -40,7 +40,7 @@
           Run PQC Discovery (with CFF and CBOM enabled) first.
       when: _pqc_published_runs.files | length == 0
 
-    - name: Select the run to qualify (default: newest published run)
+    - name: Select the run to qualify (newest published run by default)
       ansible.builtin.set_fact:
         _pqc_feedback_run_id: >-
           {{
