@@ -195,6 +195,7 @@
   gather_facts: false
   vars:
     pqc_report_dir: "{{ hostvars['localhost'].pqc_report_dir | default('/tmp/pqc-reports') }}"
+    pqc_run_id: "{{ hostvars['localhost'].pqc_run_id }}"
     pqc_demo_templates_dir: "{{ playbook_dir }}/templates"
   tasks:
     - name: Apply the default publish destination unless one was passed in
