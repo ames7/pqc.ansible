@@ -399,6 +399,70 @@
         state: present
       when: demo_configure_vault | default(true) | bool
 
+    - name: Create the policy-feedback job template
+      # Qualifies the newest discovery run against the PQC compliance
+      # policy (OPA) and publishes the policy-feedback report showing the
+      # controls that are out of compliance.
+      ansible.controller.job_template:
+        name: PQC Policy Feedback
+        organization: "{{ demo_organization }}"
+        project: "{{ demo_project_name }}"
+        inventory: "{{ demo_inventory_name }}"
+        playbook: demo/playbooks/policy_feedback.yml
+        execution_environment: "{{ demo_ee_name }}"
+        credentials:
+          - "{{ demo_ssh_credential_name }}"
+        job_type: run
+        state: present
+
+    - name: Create the remediate-and-verify job template
+      # Re-scans the fleet after remediation and re-qualifies it against
+      # the policy - the policy-feedback report of the fresh run shows
+      # the new standing of the assets.
+      ansible.controller.job_template:
+        name: PQC Verify Remediation
+        organization: "{{ demo_organization }}"
+        project: "{{ demo_project_name }}"
+        inventory: "{{ demo_inventory_name }}"
+        playbook: demo/playbooks/verify_remediation.yml
+        execution_environment: "{{ demo_ee_name }}"
+        credentials:
+          - "{{ demo_ssh_credential_name }}"
+        job_type: run
+        survey_enabled: true
+        survey_spec:
+          name: PQC verify remediation
+          description: Re-scan and qualify against the policy.
+          spec:
+            - question_name: Write CFF
+              question_description: Normalize findings on the controller.
+              required: true
+              type: multiplechoice
+              variable: pqc_write_cff
+              default: "true"
+              choices:
+                - "true"
+                - "false"
+            - question_name: Write CBOM
+              question_description: Include a CycloneDX CBOM in the job output.
+              required: true
+              type: multiplechoice
+              variable: pqc_write_cbom
+              default: "true"
+              choices:
+                - "true"
+                - "false"
+            - question_name: Write HTML report
+              question_description: Render the per-host and fleet HTML reports.
+              required: true
+              type: multiplechoice
+              variable: pqc_write_html_report
+              default: "true"
+              choices:
+                - "true"
+                - "false"
+        state: present
+
     - name: Sync the project
       ansible.controller.project_update:
         name: "{{ demo_project_name }}"
