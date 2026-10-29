@@ -1,0 +1,101 @@
+---
+# PQC Compliance: CBOM-driven remediation
+#
+# 1. Evaluate a CycloneDX CBOM (1.6 or 1.7) with the OPA Rego policy
+#    (policies/cbom_pqc.rego) or the built-in Python fallback, producing
+#    CFF findings and a remediation plan.
+# 2. Apply the plan: automatable conditions run their mapped pqc.ansible
+#    remediation role; manual conditions are reported, never executed.
+# 3. Validate the outcome.
+#
+# Inputs:
+#   -e pqc_cbom_file=/path/to/cbom.json    (required, on the controller)
+#   -e pqc_cbom_policy_engine=auto         (auto|opa|builtin; default auto)
+#   -e pqc_opa_endpoint=http://opa:8181    (optional OPA server mode)
+#   -e pqc_cbom_remediation_map='{"..."}'  (optional role-override map)
+#   -e remediate_crypto_dry_run=true       (dry-run, default false)
+#   -e remediate_nginx_dry_run=true
+#   -e remediate_sshd_dry_run=true
+
+- name: "PQC Compliance: CBOM Ingestion and Plan Building"
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: Evaluate CBOM and build the remediation plan
+      pqc.ansible.ingest_cbom:
+        cbom_file: "{{ pqc_cbom_file | default(omit) }}"
+        cbom: "{{ pqc_cbom | default(omit) }}"
+        policy_engine: "{{ pqc_cbom_policy_engine | default('auto') }}"
+        opa_endpoint: "{{ pqc_opa_endpoint | default(omit) }}"
+        remediation_map: "{{ pqc_cbom_remediation_map | default(omit) }}"
+      register: __pqc_cbom_result
+
+    - name: Publish the remediation plan
+      ansible.builtin.set_fact:
+        remediate_from_plan_plan: "{{ __pqc_cbom_result.remediation_plan }}"
+
+    - name: Display the plan summary
+      ansible.builtin.debug:
+        msg: >-
+          CBOM evaluated with {{ __pqc_cbom_result.policy_engine_used }}:
+          {{ __pqc_cbom_result.summary.fail }} failed condition(s),
+          {{ __pqc_cbom_result.summary.pass }} pass.
+          Plan entries: {{ __pqc_cbom_result.remediation_plan | length }}.
+
+- name: "PQC Compliance: Apply CBOM Remediation Plan"
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Receive the remediation plan from the controller
+      ansible.builtin.set_fact:
+        remediate_from_plan_plan: "{{ hostvars['localhost'].remediate_from_plan_plan | default([]) }}"
+      when: "'localhost' in hostvars"
+
+    - name: Apply the CBOM remediation plan
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_from_plan
+
+- name: "PQC Compliance: Post-Remediation Validation"
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Read active crypto-policy
+      ansible.builtin.command:
+        cmd: update-crypto-policies --show
+      register: __pqc_post_policy
+      changed_when: false
+      failed_when: false
+
+    - name: Read effective SSH key exchange
+      ansible.builtin.command:
+        cmd: sshd -T
+      register: __pqc_post_sshd
+      changed_when: false
+      failed_when: false
+
+    - name: Test nginx configuration
+      ansible.builtin.command:
+        cmd: nginx -t
+      register: __pqc_post_nginx
+      changed_when: false
+      failed_when: false
+
+    - name: Display remediation outcome
+      ansible.builtin.debug:
+        msg: |
+          === CBOM remediation check: {{ inventory_hostname }} ===
+          Crypto policy: {{ __pqc_post_policy.stdout | default('') | trim }}
+          SSH KEX: {{ __pqc_post_kex }}
+          nginx -t: {{ 'passed' if __pqc_post_nginx.rc == 0 else 'not applicable or failed' }}
+      vars:
+        __pqc_kex_lines: >-
+          {{
+            __pqc_post_sshd.stdout_lines | default([])
+            | select('match', '^kexalgorithms ')
+            | map('regex_replace', '^kexalgorithms ', '')
+            | list
+          }}
+        __pqc_post_kex: "{{ __pqc_kex_lines[0] if __pqc_kex_lines | length > 0 else 'unavailable' }}"

@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  role_name: remediate_from_plan
+  author: PQC-AAP
+  description: Apply CBOM-driven PQC remediation from an ingest_cbom remediation plan.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

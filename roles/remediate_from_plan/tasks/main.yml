@@ -1,0 +1,60 @@
+---
+# Apply the CBOM remediation plan for this host.
+#
+# Automatable entries (automation: ansible, available: true) run their mapped
+# pqc.ansible remediation role on the hosts listed in the entry. Manual
+# entries (automation: manual) are report-only — vendor action or a PQC CA
+# is needed — and are surfaced at the end of the run.
+#
+# Dry-run: the mapped roles keep their own dry-run variables
+# (remediate_sshd_dry_run, remediate_nginx_dry_run, remediate_crypto_dry_run);
+# set them on the play or with -e to keep changes virtual.
+
+- name: Run the mapped remediation role from the CBOM plan
+  ansible.builtin.include_role:
+    name: "{{ ('pqc.ansible.' ~ __pqc_plan_entry.role)
+               if '.' not in __pqc_plan_entry.role
+               else __pqc_plan_entry.role }}"
+  when:
+    - __pqc_plan_entry.available | default(false)
+    - __pqc_plan_entry.automation | default('manual') == 'ansible'
+    - inventory_hostname in __pqc_plan_entry.hosts
+  loop: "{{ remediate_from_plan_plan | default([]) }}"
+  loop_control:
+    loop_var: __pqc_plan_entry
+    label: "{{ __pqc_plan_entry.role | default('unknown') }}"
+
+- name: Report manual interventions required from the CBOM plan
+  ansible.builtin.debug:
+    msg: >-
+      Manual intervention required: {{ __pqc_plan_entry.role }}
+      ({{ __pqc_plan_entry.rule_ids | join(', ') }}).
+      {{ __pqc_plan_entry.fix_text | default('Vendor action or a PQC CA is required.') }}
+  loop: "{{ remediate_from_plan_plan | default([]) }}"
+  loop_control:
+    loop_var: __pqc_plan_entry
+    label: "{{ __pqc_plan_entry.role | default('unknown') }}"
+  when:
+    - not (__pqc_plan_entry.available | default(false))
+    - inventory_hostname in __pqc_plan_entry.hosts
+
+- name: Summarize the CBOM remediation outcome
+  ansible.builtin.debug:
+    msg: >-
+      CBOM remediation on {{ inventory_hostname }}:
+      {{ __pqc_automatable_roles | length }} automatable role(s) run
+      ({{ __pqc_automatable_roles | join(', ') if __pqc_automatable_roles else 'none' }}),
+      {{ __pqc_manual_roles | length }} manual intervention(s)
+      ({{ __pqc_manual_roles | join(', ') if __pqc_manual_roles else 'none' }}).
+  vars:
+    __pqc_automatable_roles: >-
+      {{ remediate_from_plan_plan | default([])
+         | selectattr('available', 'equalto', true)
+         | selectattr('automation', 'equalto', 'ansible')
+         | selectattr('hosts', 'contains', inventory_hostname)
+         | map(attribute='role') | list }}
+    __pqc_manual_roles: >-
+      {{ remediate_from_plan_plan | default([])
+         | selectattr('available', 'equalto', false)
+         | selectattr('hosts', 'contains', inventory_hostname)
+         | map(attribute='role') | list }}

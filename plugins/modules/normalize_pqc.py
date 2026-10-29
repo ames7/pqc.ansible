@@ -89,7 +89,6 @@ output_file:
   type: str
 '''
 
-import hashlib
 import json
 import os
 
@@ -110,84 +109,11 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     rpm_major_at_least,
     rpm_package_installed,
 )
-
-
-AAP_IMPACT = {
-    'pqc_openssl_mlkem_support': {
-        'impact': 'caution',
-        'reason': 'Upgrading OpenSSL replaces the crypto library used by SSH and Python on managed hosts.',
-    },
-    'pqc_openssl_version': {
-        'impact': 'caution',
-        'reason': 'Core crypto library upgrade affects SSH and Python module execution on managed hosts.',
-    },
-    'pqc_sshd_kex_algorithms': {
-        'impact': 'caution',
-        'reason': 'Adding PQC KEX alongside existing algorithms is safe; replacing the list breaks AAP SSH if Controller lacks PQC support.',
-    },
-    'pqc_crypto_policy_profile': {
-        'impact': 'caution',
-        'reason': 'Crypto-policies affect SSH, OpenSSL, and GnuTLS system-wide; verify sub-policy does not restrict algorithms needed by Controller.',
-    },
-    'pqc_os_release': {
-        'impact': 'caution',
-        'reason': 'Moving the host to a PQC-capable RHEL release replaces the operating system under Automation Controller.',
-    },
-    'pqc_openssl_kem768': {
-        'impact': 'caution',
-        'reason': 'ML-KEM-768 support arrives with an OpenSSL upgrade that SSH and Python also use.',
-    },
-    'pqc_openssl_providers': {
-        'impact': 'caution',
-        'reason': 'Loading a different OpenSSL provider changes the cryptographic library used by SSH and Python.',
-    },
-    'pqc_sshd_kex_mlkem768_priority': {
-        'impact': 'caution',
-        'reason': 'Putting mlkem768x25519-sha256 first changes the SSH key exchange Automation Controller negotiates.',
-    },
-    'pqc_sshd_hostkey_algorithms': {
-        'impact': 'caution',
-        'reason': 'Host key algorithm changes can break known_hosts verification from Automation Controller.',
-    },
-    'pqc_tls13_handshake': {
-        'impact': 'caution',
-        'reason': 'The local TLS listener may be a service Automation Controller calls during a job.',
-    },
-}
-
-AAP_IMPACT_DYNAMIC = {
-    'pqc_cert_': {
-        'impact': 'caution',
-        'reason': 'Re-issuing certificates can break HTTPS calls that AAP modules make from the managed host.',
-    },
-    'pqc_nginx_cert_': {
-        'impact': 'safe',
-        'reason': 'AAP connects via SSH, not nginx; nginx certificates are application-layer only.',
-    },
-    'pqc_ssh_hostkey_': {
-        'impact': 'caution',
-        'reason': 'Generating new PQC host keys alongside existing ones is safe; removing old keys breaks known_hosts verification.',
-    },
-    'pqc_tls_service_port_': {
-        'impact': 'caution',
-        'reason': 'Could include services that AAP modules depend on during playbook execution.',
-    },
-}
-
-
-def get_aap_impact(rule_id):
-    """Look up AAP-impact classification for a rule ID."""
-    if rule_id in AAP_IMPACT:
-        return AAP_IMPACT[rule_id]
-    for prefix, entry in AAP_IMPACT_DYNAMIC.items():
-        if rule_id.startswith(prefix):
-            return entry
-    return {'impact': 'safe', 'reason': ''}
-
-
-def short_hash(value):
-    """Create a short deterministic hash for path-based rule IDs."""
-    return hashlib.sha256(value.encode()).hexdigest()[:8]
+from ansible_collections.pqc.ansible.plugins.module_utils.pqc_findings import (
+    build_summary,
+    get_aap_impact,
+    short_hash,
+)
 
 
 def make_finding(rule_id, title, status, severity, category, description,
@@ -1049,30 +975,6 @@ def evaluate_rpm_supply_chain(report):
             'low',
         ),
     ]
-
-
-def build_summary(findings):
-    """Compute CFF summary counts from a findings list."""
-    counts = {
-        'total': len(findings),
-        'pass': 0,
-        'fail': 0,
-        'error': 0,
-        'not_applicable': 0,
-        'not_checked': 0,
-    }
-    for f in findings:
-        status = f.get('status', 'error')
-        if status in counts:
-            counts[status] += 1
-
-    applicable = counts['total'] - counts['not_applicable'] - counts['not_checked']
-    if applicable > 0:
-        counts['compliance_score'] = round((counts['pass'] / applicable) * 100, 1)
-    else:
-        counts['compliance_score'] = 0.0
-
-    return counts
 
 
 def main():
