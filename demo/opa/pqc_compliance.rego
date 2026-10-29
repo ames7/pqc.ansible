@@ -28,7 +28,7 @@ min_compliance_score := 80.0
 # Findings that must pass for the host to be compliant, regardless of score.
 must_pass := {
 	"pqc_crypto_policy_profile",
-	"pqc_sshd_kex_pqc_first",
+	"pqc_sshd_kex_mlkem768_priority",
 	"pqc_openssl_mlkem_support",
 }
 
