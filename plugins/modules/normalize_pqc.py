@@ -89,7 +89,6 @@ output_file:
   type: str
 '''
 
-import hashlib
 import json
 import os
 
@@ -111,8 +110,6 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     rpm_package_installed,
 )
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_findings import (
-    AAP_IMPACT,
-    AAP_IMPACT_DYNAMIC,
     build_summary,
     get_aap_impact,
     short_hash,

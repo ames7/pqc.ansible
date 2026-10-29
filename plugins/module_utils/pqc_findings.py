@@ -16,10 +16,6 @@ __metaclass__ = type
 import hashlib
 import re
 
-from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
-    algorithm_is_pqc,
-)
-
 AAP_IMPACT = {
     'pqc_openssl_mlkem_support': {
         'impact': 'caution',

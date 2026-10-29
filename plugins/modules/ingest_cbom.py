@@ -3,6 +3,9 @@
 
 # GNU General Public License v3.0+
 
+from __future__ import (absolute_import, division, print_function)
+__metaclass__ = type
+
 DOCUMENTATION = r'''
 ---
 module: ingest_cbom
@@ -70,7 +73,7 @@ options:
     type: str
     required: false
 author:
-  - Red Hat Ansible Automation Platform
+  - Red Hat Ansible Security Team (@ansible-security)
 '''
 
 EXAMPLES = r'''
@@ -214,14 +217,19 @@ def _findings_from_cff(doc, module):
 def _evaluate_with_opa_server(module, endpoint, cbom):
     """POST the CBOM to an OPA server Data API and return the result value."""
     import urllib.error
-    import urllib.request
+
+    from ansible.module_utils.urls import open_url
 
     url = endpoint.rstrip('/') + '/v1/data/pqc/cbom'
     body = json.dumps({'input': cbom}).encode('utf-8')
-    request = urllib.request.Request(
-        url, data=body, headers={'Content-Type': 'application/json'}, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=_OPA_TIMEOUT) as response:
+        with open_url(
+                url,
+                data=body,
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+                timeout=_OPA_TIMEOUT,
+        ) as response:
             payload = json.load(response)
     except urllib.error.URLError as exc:
         module.fail_json(msg='OPA server request to %s failed: %s' % (url, str(exc)))
@@ -254,6 +262,7 @@ def _evaluate_with_opa_binary(module, policy_dir, cbom):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=_OPA_TIMEOUT,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         module.fail_json(msg='opa eval timed out after %s seconds.' % _OPA_TIMEOUT)
