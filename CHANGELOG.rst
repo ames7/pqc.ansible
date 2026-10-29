@@ -4,8 +4,8 @@ pqc.ansible Release Notes
 
 .. contents:: Topics
 
-Unreleased
-==========
+v0.4.0
+======
 
 Minor Changes
 --------------
@@ -27,6 +27,17 @@ Minor Changes
   3-play flow (ingest → apply → validate).
 - The execution environment installs the ``opa`` binary so
   ``ingest_cbom`` with ``policy_engine=opa`` works out of the box.
+- Added RHEL 10 support: ``/etc/os-release`` discovery for RHEL 10.1+
+  (native PQC) and RHEL 10.0 / 9.7+ (transitional), web TLS discovery for
+  nginx and Apache, ``openssl list -kem-algorithms`` and provider checks,
+  and crypto-policy scoring where ``DEFAULT`` passes on RHEL 10.1+.
+- Added an OPA policy-feedback workflow: ``rules/pqc_readiness.yml`` is now
+  a full 18-rule compliance profile with AAP-impact classifications, and
+  demo playbooks qualify findings against ``demo/opa/pqc_compliance.rego``,
+  publish a policy-feedback report, and verify remediation afterward.
+- Added the demo script (``demo/DEMO_SCRIPT.md``), an explainer, and a
+  CBOM animation page (``demo/pqc-demo-animation.html``) for presenting
+  the collection.
 - Added ``crypto_posture_snapshot_windows``, a read-only Windows discovery
   role over WinRM: Schannel TLS supported groups (``Get-TlsEccCurve``) for
   ML-KEM hybrids, OpenSSH for Windows install/version state, and the
