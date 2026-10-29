@@ -17,7 +17,7 @@
     _pqc_sshd_file_crypto_lines: >-
       {{
         pqc_sshd_slurp.content | b64decode | split('\n')
-        | select('regex', '^(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms)\s')
+        | select('regex', '^(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms|HostKey)\s')
         | list
       }}
   when:
@@ -30,7 +30,7 @@
     pqc_sshd_crypto_lines_commented: >-
       {{
         pqc_sshd_slurp.content | b64decode | split('\n')
-        | select('regex', '^\s*#\s*(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms)\s')
+        | select('regex', '^\s*#\s*(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms|HostKey)\s')
         | list
       }}
   when:
@@ -51,11 +51,12 @@
     _pqc_sshd_effective_lines: >-
       {{
         pqc_sshd_effective.stdout_lines | default([])
-        | select('match', '^(kexalgorithms|ciphers|macs|hostkeyalgorithms) ')
+        | select('match', '^(kexalgorithms|ciphers|macs|hostkeyalgorithms|hostkey) ')
         | map('regex_replace', '^kexalgorithms ', 'KexAlgorithms ')
         | map('regex_replace', '^ciphers ', 'Ciphers ')
         | map('regex_replace', '^macs ', 'MACs ')
         | map('regex_replace', '^hostkeyalgorithms ', 'HostKeyAlgorithms ')
+        | map('regex_replace', '^hostkey ', 'HostKey ')
         | list
       }}
   when: pqc_collect_sshd | bool

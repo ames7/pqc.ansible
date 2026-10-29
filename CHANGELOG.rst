@@ -19,6 +19,10 @@ Minor Changes
   modules without changes to the Linux-oriented evaluators. Normalization
   support for those keys and a matching Schannel remediation role are not
   included yet.
+- The execution environment now installs ``ansible.windows`` and
+  ``pywinrm`` so WinRM-connected tasks (``crypto_posture_snapshot_windows``)
+  work out of the box. Without ``pywinrm`` every task against a
+  WinRM-connected host fails with "winrm or requests is not installed".
 - PQC remediation is crypto-policy, SSH hybrid KEX, and nginx TLS groups.
   Vault certificate issuance is a separate classical path and does not
   change certificate findings.

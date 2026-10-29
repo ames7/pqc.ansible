@@ -18,3 +18,36 @@
     - pqc_collect_packages | bool
     - ansible_facts.packages is defined
     - item in ansible_facts.packages
+
+- name: Read the system RPM version
+  ansible.builtin.command:
+    cmd: rpm --version
+  register: pqc_rpm_version_cmd
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_packages | bool
+
+- name: Query post-quantum RPM verification packages
+  ansible.builtin.command:
+    cmd: rpm -q dnf-plugin-multisig python3-dnf-plugin-multisig pqrpm
+  register: pqc_rpm_pq_query
+  changed_when: false
+  failed_when: false
+  when:
+    - pqc_collect_packages | bool
+    - pqc_rpm_version_cmd.rc | default(1) == 0
+
+- name: Check for the pqrpm rpmkeys helper
+  ansible.builtin.stat:
+    path: /usr/lib/pqrpm/bin/rpmkeys
+  register: pqc_pqrpm_rpmkeys_stat
+  when: pqc_collect_packages | bool
+
+- name: Record RPM signature capability
+  ansible.builtin.set_fact:
+    pqc_rpm_pq:
+      rpm_present: "{{ pqc_rpm_version_cmd.rc | default(1) == 0 }}"
+      rpm_version: "{{ pqc_rpm_version_cmd.stdout | default('') | trim }}"
+      query_lines: "{{ (pqc_rpm_pq_query.stdout_lines | default([])) + (pqc_rpm_pq_query.stderr_lines | default([])) }}"
+      pqrpm_rpmkeys: "{{ pqc_pqrpm_rpmkeys_stat.stat.exists | default(false) }}"
+  when: pqc_collect_packages | bool

@@ -2,7 +2,7 @@
 profile:
   framework: CUSTOM
   version: v1.0.0
-  rule_count: 8
+  rule_count: 18
 
 rules:
   - id: pqc_openssl_mlkem_support
@@ -56,7 +56,7 @@ rules:
       The system-wide crypto-policy should enable PQC algorithm modules
       to ensure all applications default to quantum-safe configurations.
     check_text: 'Run: update-crypto-policies --show'
-    fix_text: 'Apply a crypto-policy sub-policy: update-crypto-policies --set DEFAULT:PQC'
+    fix_text: 'On RHEL 10.1 and later, DEFAULT already enables PQC. On RHEL 9.7 and RHEL 10.0, set DEFAULT:TEST-PQ or DEFAULT:PQ. Remove NO-PQ.'
     disruption: medium
     reboot_required: false
     aap_impact: caution
@@ -64,6 +64,120 @@ rules:
       Crypto-policies affect SSH, OpenSSL, and GnuTLS system-wide; DEFAULT:PQC is
       additive but verify the sub-policy does not restrict legacy algorithms needed
       by the Controller.
+
+  - id: pqc_os_release
+    title: OS Release Is a PQC-Capable Platform
+    severity: high
+    description: >
+      RHEL 10.1 and later enable PQC in the default policy. RHEL 10.0 and
+      RHEL 9.7 and later are transitional platforms.
+    check_text: 'Run: cat /etc/os-release'
+    fix_text: 'Use RHEL 10.1 or later, or a transitional RHEL 10.0 or RHEL 9.7+ system.'
+    disruption: high
+    reboot_required: true
+    aap_impact: caution
+    aap_impact_reason: 'An OS upgrade replaces the host that Automation Controller manages.'
+
+  - id: pqc_openssl_kem768
+    title: OpenSSL Lists ML-KEM-768
+    severity: high
+    description: 'openssl list -kem-algorithms must include ML-KEM-768 or a hybrid such as X25519MLKEM768.'
+    check_text: 'Run: openssl list -kem-algorithms'
+    fix_text: 'Upgrade to OpenSSL 3.5 or later.'
+    disruption: high
+    reboot_required: false
+    aap_impact: caution
+    aap_impact_reason: 'An OpenSSL upgrade affects SSH and Python on managed hosts.'
+
+  - id: pqc_openssl_providers
+    title: OpenSSL Providers Are Loaded
+    severity: medium
+    description: 'The OpenSSL default provider, or oqsprovider on RHEL 10.0, must be active.'
+    check_text: 'Run: openssl list -providers'
+    fix_text: 'Enable the default provider. On RHEL 10.0, install oqsprovider.'
+    disruption: medium
+    reboot_required: false
+    aap_impact: caution
+    aap_impact_reason: 'Changing the OpenSSL provider affects SSH and Python on managed hosts.'
+
+  - id: pqc_sshd_kex_mlkem768_priority
+    title: SSH KEX Prioritizes mlkem768x25519-sha256
+    severity: medium
+    description: 'sshd -T kexalgorithms must list mlkem768x25519-sha256 first.'
+    check_text: 'Run: sshd -T | grep kexalgorithms'
+    fix_text: 'Prepend mlkem768x25519-sha256 to the effective KexAlgorithms list.'
+    disruption: low
+    reboot_required: false
+    aap_impact: caution
+    aap_impact_reason: 'The first KEX algorithm is what Automation Controller will negotiate.'
+
+  - id: pqc_sshd_hostkey_algorithms
+    title: SSH Host Key Algorithms Include a Hybrid Mechanism
+    severity: medium
+    description: 'Effective HostKeyAlgorithms must include a post-quantum or hybrid algorithm.'
+    check_text: 'Run: sshd -T | grep hostkeyalgorithms'
+    fix_text: 'Offer a hybrid host key algorithm when OpenSSH provides one.'
+    disruption: medium
+    reboot_required: false
+    aap_impact: caution
+    aap_impact_reason: 'Host key algorithm changes can break known_hosts checks from Automation Controller.'
+
+  - id: pqc_nginx_tls13
+    title: nginx Allows Only TLS 1.3
+    severity: medium
+    description: 'nginx ssl_protocols must be TLSv1.3 only. TLS 1.2 cannot negotiate ML-KEM.'
+    check_text: 'Review ssl_protocols in the nginx configuration.'
+    fix_text: 'Set ssl_protocols TLSv1.3;'
+    disruption: medium
+    reboot_required: false
+    aap_impact: safe
+    aap_impact_reason: 'Automation Controller connects over SSH, not nginx.'
+
+  - id: pqc_httpd_tls13
+    title: Apache Allows Only TLS 1.3
+    severity: medium
+    description: 'Apache SSLProtocol must enable only TLS 1.3. TLS 1.2 cannot negotiate ML-KEM.'
+    check_text: 'Review SSLProtocol in the Apache configuration.'
+    fix_text: 'Set SSLProtocol -all +TLSv1.3'
+    disruption: medium
+    reboot_required: false
+    aap_impact: safe
+    aap_impact_reason: 'Automation Controller connects over SSH, not Apache.'
+
+  - id: pqc_tls13_handshake
+    title: Local Port 443 Completes a TLS 1.3 Handshake
+    severity: high
+    description: 'openssl s_client -tls1_3 to 127.0.0.1:443 must complete a TLS 1.3 handshake.'
+    check_text: 'Run: openssl s_client -connect localhost:443 -tls1_3'
+    fix_text: 'Configure the local listener for TLS 1.3.'
+    disruption: medium
+    reboot_required: false
+    aap_impact: caution
+    aap_impact_reason: 'The listener may be a service a job calls during execution.'
+
+  - id: pqc_rpm_multisig_plugin
+    title: RPM Multi-Signature Plugin Is Installed
+    severity: medium
+    description: 'dnf-plugin-multisig and pqrpm must be installed to verify RPMv6 signatures on RHEL 9.'
+    check_text: 'Run: rpm -q dnf-plugin-multisig pqrpm'
+    fix_text: 'Install dnf-plugin-multisig, which also installs pqrpm.'
+    disruption: low
+    reboot_required: false
+    aap_impact: safe
+    aap_impact_reason: 'The plugin verifies package signatures. It does not change SSH.'
+
+  - id: pqc_rpm_v6_signatures
+    title: Package Manager Can Verify RPMv6 Signatures
+    severity: medium
+    description: >
+      pqrpm verifies post-quantum and dual RPM signatures on RHEL 9.
+      System RPM 6 does this on RHEL 10.1 and later.
+    check_text: 'Run: rpm --version and test -x /usr/lib/pqrpm/bin/rpmkeys'
+    fix_text: 'Install pqrpm on RHEL 9.7 and later, or use RHEL 10.1 where system RPM verifies RPMv6.'
+    disruption: low
+    reboot_required: false
+    aap_impact: safe
+    aap_impact_reason: 'Signature verification does not change how Automation Controller connects.'
 
   # Dynamic rules (generated per-asset by normalizer):
 

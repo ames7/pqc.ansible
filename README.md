@@ -9,7 +9,7 @@ Evaluates cryptographic posture across 8 categories using native OS tools, produ
 | **Namespace** | `pqc` |
 | **Collection** | `ansible` |
 | **Version** | 0.3.0 |
-| **Platforms** | RHEL 8, RHEL 9 |
+| **Platforms** | RHEL 8, RHEL 9, RHEL 10 |
 | **License** | GPL-3.0-or-later |
 | **Requires Ansible** | >= 2.16.0 |
 
@@ -47,14 +47,16 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 
 | Category | What it inspects |
 |----------|-----------------|
-| OpenSSL runtime | Version, ML-KEM support, TLS 1.3 groups |
+| OS release | `/etc/os-release` for RHEL 10.1+ (native) or RHEL 10.0 and RHEL 9.7+ (transitional) |
+| OpenSSL runtime | Version, TLS 1.3 groups, `openssl list -kem-algorithms`, `openssl list -providers` |
 | System certificates | Public key algorithms across `/etc/pki` |
 | nginx certificates | SSL cert chain algorithms |
-| TLS services | Active listening ports, cipher suites, KEX |
-| SSH host keys | Key algorithms on disk |
-| sshd configuration | KEX, ciphers, MACs directives |
-| RHEL crypto-policy | Active policy profile, FIPS mode |
-| Packages | OpenSSL and crypto library versions |
+| Web TLS protocols | nginx `ssl_protocols` and Apache `SSLProtocol` must be TLS 1.3 only |
+| TLS services | Active listening ports, cipher suites, KEX, and a forced TLS 1.3 handshake on port 443 |
+| SSH host keys | Key algorithms on disk and effective `HostKeyAlgorithms` |
+| sshd configuration | KEX, including whether `mlkem768x25519-sha256` is first, plus ciphers and MACs |
+| RHEL crypto-policy | Active policy. `TEST-PQ`, `PQ`, or `PQC` passes. On RHEL 10.1+, `DEFAULT` passes. `NO-PQ` fails |
+| Packages | OpenSSL versions, `dnf-plugin-multisig`, `pqrpm`, and RPMv6 signature support |
 
 The `crypto_posture_snapshot_windows` role scans Windows hosts over WinRM,
 without making changes:

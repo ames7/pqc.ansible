@@ -73,3 +73,44 @@
       key_exchange_risk: "{{ _kex_risk | trim }}"
       peer_signature: "{{ _peer_sig }}"
       server_signature: "{{ _server_sig }}"
+
+- name: Initialize TLS 1.3 handshake probes
+  ansible.builtin.set_fact:
+    pqc_tls13_probes: []
+  when: pqc_collect_tls_services | bool
+
+- name: Probe listeners with TLS 1.3 required
+  ansible.builtin.shell:
+    cmd: >-
+      echo | timeout {{ pqc_tls_probe_timeout }}
+      openssl s_client -connect 127.0.0.1:{{ item }}
+      -servername {{ inventory_hostname }} -tls1_3 2>&1
+  loop: "{{ _pqc_active_tls_ports | default([]) }}"
+  loop_control:
+    label: "port {{ item }} tls1_3"
+  register: _pqc_tls13_probe_results
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_tls_services | bool
+
+- name: Parse TLS 1.3 handshake probes
+  ansible.builtin.set_fact:
+    pqc_tls13_probes: "{{ pqc_tls13_probes + [_entry] }}"
+  loop: "{{ _pqc_tls13_probe_results.results | default([]) }}"
+  loop_control:
+    label: "port {{ item.item | default('?') }} tls1_3"
+  when:
+    - pqc_collect_tls_services | bool
+    - item is defined
+    - item.skipped is not defined
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _kex: "{{ _out | regex_search('(?:Server Temp Key|Negotiated TLS1\\.3 group):\\s*(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _entry:
+      port: "{{ item.item | int }}"
+      handshake_ok: "{{ _protocol == 'TLSv1.3' }}"
+      protocol: "{{ _protocol }}"
+      cipher: "{{ _cipher }}"
+      key_exchange: "{{ _kex }}"

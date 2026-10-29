@@ -2,11 +2,17 @@
 - name: Gather package facts for OpenSSL-related inventory
   ansible.builtin.import_tasks: packages.yml
 
+- name: Read os-release
+  ansible.builtin.import_tasks: os_release.yml
+
 - name: Collect OpenSSL runtime output
   ansible.builtin.import_tasks: openssl_runtime.yml
 
 - name: Discover and inspect nginx TLS certificates
   ansible.builtin.import_tasks: tls_nginx.yml
+
+- name: Read nginx and Apache TLS protocol settings
+  ansible.builtin.import_tasks: web_tls.yml
 
 - name: Read sshd crypto-related configuration lines
   ansible.builtin.import_tasks: sshd.yml

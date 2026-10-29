@@ -57,6 +57,17 @@ CRYPTO_REPORT_PQC_READY = {
     'openssl_version_rc': 0,
     'openssl_tls1_3_groups': 'X25519MLKEM768:MLKEM768:X25519:P-256:P-384',
     'openssl_tls1_3_groups_rc': 0,
+    'openssl_kem_algorithms': 'ML-KEM-768 @ default\nX25519MLKEM768 @ default\n',
+    'openssl_kem_algorithms_rc': 0,
+    'openssl_providers': 'Providers:\n  default\n    name: OpenSSL Default Provider\n    status: active\n',
+    'openssl_providers_rc': 0,
+    'os_release': {
+        'present': True,
+        'id': 'rhel',
+        'id_like': 'fedora',
+        'version_id': '10.1',
+        'pretty_name': 'Red Hat Enterprise Linux 10.1',
+    },
     'openssl_packages': {'openssl': [{'version': '3.5.0', 'release': '1.el9', 'arch': 'x86_64'}]},
     'crypto_policy': {
         'profile': 'DEFAULT:PQC',
@@ -69,8 +80,32 @@ CRYPTO_REPORT_PQC_READY = {
     'tls_services': [],
     'nginx_present': False,
     'nginx_certificates': [],
-    'sshd_crypto_lines': [],
+    'sshd_crypto_lines': [
+        'KexAlgorithms mlkem768x25519-sha256,curve25519-sha256',
+        'HostKeyAlgorithms ssh-mldsa65,ssh-ed25519',
+        'HostKey /etc/ssh/ssh_host_mldsa65_key',
+    ],
     'sshd_crypto_lines_commented': [],
+    'web_servers': {
+        'nginx': {'present': True, 'protocol_lines': ['ssl_protocols TLSv1.3;']},
+        'httpd': {'present': True, 'protocol_lines': ['SSLProtocol -all +TLSv1.3']},
+    },
+    'tls13_probes': [{
+        'port': 443,
+        'handshake_ok': True,
+        'protocol': 'TLSv1.3',
+        'cipher': 'TLS_AES_256_GCM_SHA384',
+        'key_exchange': 'X25519MLKEM768',
+    }],
+    'rpm_pq': {
+        'rpm_present': True,
+        'rpm_version': 'RPM version 4.16.1.3',
+        'query_lines': [
+            'dnf-plugin-multisig-4.3.0-26.el9.noarch',
+            'pqrpm-4.19.1.1-4.el9.x86_64',
+        ],
+        'pqrpm_rpmkeys': True,
+    },
 }
 
 CRYPTO_REPORT_VULNERABLE = {
@@ -99,8 +134,43 @@ CRYPTO_REPORT_VULNERABLE = {
     ],
     'nginx_present': False,
     'nginx_certificates': [],
-    'sshd_crypto_lines': ['KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256'],
+    'sshd_crypto_lines': [
+        'KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256',
+        'HostKeyAlgorithms ssh-ed25519,rsa-sha2-512',
+        'HostKey /etc/ssh/ssh_host_ed25519_key',
+    ],
     'sshd_crypto_lines_commented': [],
+    'os_release': {
+        'present': True,
+        'id': 'rhel',
+        'version_id': '8.10',
+        'pretty_name': 'Red Hat Enterprise Linux 8.10',
+    },
+    'openssl_kem_algorithms': 'RSA\nX25519\n',
+    'openssl_kem_algorithms_rc': 0,
+    'openssl_providers': 'Providers:\n  base\n    name: OpenSSL Base Provider\n    status: active\n',
+    'openssl_providers_rc': 0,
+    'web_servers': {
+        'nginx': {'present': True, 'protocol_lines': ['ssl_protocols TLSv1.2 TLSv1.3;']},
+        'httpd': {'present': False, 'protocol_lines': []},
+    },
+    'tls13_probes': [{
+        'port': 443,
+        'handshake_ok': False,
+        'protocol': 'unknown',
+        'cipher': 'unknown',
+        'key_exchange': 'unknown',
+    }],
+    'rpm_pq': {
+        'rpm_present': True,
+        'rpm_version': 'RPM version 4.16.1.3',
+        'query_lines': [
+            'package dnf-plugin-multisig is not installed',
+            'package python3-dnf-plugin-multisig is not installed',
+            'package pqrpm is not installed',
+        ],
+        'pqrpm_rpmkeys': False,
+    },
 }
 
 CRYPTO_REPORT_EMPTY = {
@@ -163,6 +233,23 @@ class TestNormalizePQCReadyHost:
         policy_findings = [f for f in result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
         assert len(policy_findings) == 1
         assert policy_findings[0]['status'] == 'pass'
+
+    def test_checklist_passes(self):
+        result = _run_module(CRYPTO_REPORT_PQC_READY)
+        by_id = {f['rule_id']: f for f in result['findings']}
+        for rule_id in (
+            'pqc_os_release',
+            'pqc_openssl_kem768',
+            'pqc_openssl_providers',
+            'pqc_sshd_kex_mlkem768_priority',
+            'pqc_sshd_hostkey_algorithms',
+            'pqc_nginx_tls13',
+            'pqc_httpd_tls13',
+            'pqc_tls13_handshake',
+            'pqc_rpm_multisig_plugin',
+            'pqc_rpm_v6_signatures',
+        ):
+            assert by_id[rule_id]['status'] == 'pass', rule_id
 
     def test_high_compliance_score(self):
         result = _run_module(CRYPTO_REPORT_PQC_READY)
@@ -429,6 +516,90 @@ class TestPqcScoringRules:
         result = _run_module(report)
         sshd = [f for f in result['findings'] if f['rule_id'] == 'pqc_sshd_kex_algorithms']
         assert sshd[0]['status'] == 'pass'
+
+    def test_test_pq_subpolicy_passes_on_rhel_9_7(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['os_release'] = {
+            'present': True,
+            'id': 'rhel',
+            'version_id': '9.7',
+            'pretty_name': 'Red Hat Enterprise Linux 9.7',
+        }
+        report['crypto_policy'] = {
+            'profile': 'DEFAULT:TEST-PQ',
+            'fips_enabled': False,
+            'fips_output': '',
+            'local_overrides': [],
+        }
+        result = _run_module(report)
+        policy = [f for f in result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
+        os_finding = [f for f in result['findings'] if f['rule_id'] == 'pqc_os_release']
+        assert policy[0]['status'] == 'pass'
+        assert os_finding[0]['status'] == 'pass'
+
+    def test_default_policy_passes_only_on_native_rhel(self):
+        native = dict(CRYPTO_REPORT_VULNERABLE)
+        native['os_release'] = {'present': True, 'id': 'rhel', 'version_id': '10.1'}
+        native['crypto_policy'] = {
+            'profile': 'DEFAULT',
+            'fips_enabled': False,
+            'fips_output': '',
+            'local_overrides': [],
+        }
+        native_result = _run_module(native)
+        native_policy = [f for f in native_result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
+        assert native_policy[0]['status'] == 'pass'
+
+        transitional = dict(native)
+        transitional['os_release'] = {'present': True, 'id': 'rhel', 'version_id': '9.7'}
+        transitional_result = _run_module(transitional)
+        transitional_policy = [
+            f for f in transitional_result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile'
+        ]
+        assert transitional_policy[0]['status'] == 'fail'
+
+    def test_no_pq_fails_on_native_rhel(self):
+        report = dict(CRYPTO_REPORT_PQC_READY)
+        report['crypto_policy'] = {
+            'profile': 'DEFAULT:NO-PQ',
+            'fips_enabled': False,
+            'fips_output': '',
+            'local_overrides': [],
+        }
+        result = _run_module(report)
+        policy = [f for f in result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
+        assert policy[0]['status'] == 'fail'
+
+    def test_mlkem768_listed_but_not_first_fails(self):
+        report = dict(CRYPTO_REPORT_PQC_READY)
+        report['sshd_crypto_lines'] = [
+            'KexAlgorithms curve25519-sha256,mlkem768x25519-sha256',
+        ]
+        result = _run_module(report)
+        priority = [f for f in result['findings'] if f['rule_id'] == 'pqc_sshd_kex_mlkem768_priority']
+        assert priority[0]['status'] == 'fail'
+        assert 'not first' in priority[0]['evidence']['message']
+
+    def test_rpm6_passes_without_pqrpm(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['rpm_pq'] = {
+            'rpm_present': True,
+            'rpm_version': 'RPM version 6.0.0',
+            'query_lines': ['package pqrpm is not installed'],
+            'pqrpm_rpmkeys': False,
+        }
+        result = _run_module(report)
+        signatures = [f for f in result['findings'] if f['rule_id'] == 'pqc_rpm_v6_signatures']
+        plugin = [f for f in result['findings'] if f['rule_id'] == 'pqc_rpm_multisig_plugin']
+        assert signatures[0]['status'] == 'pass'
+        assert plugin[0]['status'] == 'fail'
+
+    def test_absent_web_server_is_not_applicable(self):
+        result = _run_module(CRYPTO_REPORT_VULNERABLE)
+        httpd = [f for f in result['findings'] if f['rule_id'] == 'pqc_httpd_tls13']
+        nginx = [f for f in result['findings'] if f['rule_id'] == 'pqc_nginx_tls13']
+        assert httpd[0]['status'] == 'not_applicable'
+        assert nginx[0]['status'] == 'fail'
 
     def test_nginx_tls_remediation_available_only_when_nginx_present(self):
         report = dict(CRYPTO_REPORT_VULNERABLE)

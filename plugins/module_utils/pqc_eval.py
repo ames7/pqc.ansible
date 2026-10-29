@@ -7,6 +7,20 @@
 import re
 
 _OPENSSL_VERSION = re.compile(r'OpenSSL\s+(\d+)\.(\d+)\.(\d+)')
+_RPM_VERSION = re.compile(r'(\d+)\.(\d+)(?:\.(\d+))?')
+_MLKEM768 = re.compile(
+    r'(?i)(?:x25519|secp256r1|p256|p-256)[^a-z0-9]{0,3}ml-?kem-?768(?![0-9])'
+    r'|(?<![a-z0-9])ml-?kem-?768(?![0-9])'
+)
+_OS_VERSION_DIGITS = re.compile(r'(\d+)')
+
+_PQC_SUBPOLICIES = frozenset(('pqc', 'pq', 'test-pq'))
+_NO_PQC_SUBPOLICIES = frozenset(('no-pq', 'no-pqc', 'nopqc'))
+_NATIVE_BASE_POLICIES = frozenset(('default', 'legacy', 'future', 'fips'))
+_RHEL_FAMILY_IDS = frozenset(('rhel', 'centos', 'rocky', 'almalinux', 'ol', 'redhat'))
+_TLS13 = 'TLSv1.3'
+_APACHE_TLS = ('TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3')
+_MLKEM768_KEX = 'mlkem768x25519-sha256'
 
 # Marker, then whether the match must end on a non-letter.
 # Short names such as "bike" must not match the start of a longer word.
@@ -66,13 +80,244 @@ def algorithm_is_pqc(algorithm_string):
     return _PQC_ALGORITHM.search(algorithm_string) is not None
 
 
+def policy_components(profile):
+    """Return lower-case crypto-policy components split on ':'."""
+    if not profile:
+        return []
+    return [part.strip().lower() for part in str(profile).split(':') if part.strip()]
+
+
+def profile_disables_pqc(profile):
+    """Return True when a component turns post-quantum algorithms off."""
+    return any(part in _NO_PQC_SUBPOLICIES for part in policy_components(profile))
+
+
 def profile_enables_pqc(profile):
     """Return True when a crypto-policy profile has a PQC subpolicy component.
 
-    Components are split on ':'. Only an exact component named "pqc" counts,
-    so "NOPQC" and override file paths do not pass.
+    Components are split on ':'. Exact names PQC, PQ, and TEST-PQ count.
+    NO-PQ does not count, and a filesystem path that merely contains those
+    letters does not count because it is not a policy component.
     """
-    if not profile:
+    return any(part in _PQC_SUBPOLICIES for part in policy_components(profile))
+
+
+def parse_os_version(version_id):
+    """Return (major, minor) from an os-release VERSION_ID, or None."""
+    text = str(version_id or '').strip().strip('"')
+    if not text:
+        return None
+    pieces = text.split('.')
+    major_match = _OS_VERSION_DIGITS.match(pieces[0])
+    if major_match is None:
+        return None
+    minor = 0
+    if len(pieces) > 1:
+        minor_match = _OS_VERSION_DIGITS.match(pieces[1])
+        if minor_match is not None:
+            minor = int(minor_match.group(1))
+    return (int(major_match.group(1)), minor)
+
+
+def os_identity_tokens(os_release):
+    """Return ID and ID_LIKE tokens from an os-release fact."""
+    tokens = []
+    primary = str(os_release.get('id', '')).strip().strip('"').lower()
+    if primary:
+        tokens.append(primary)
+    like = str(os_release.get('id_like', '')).strip().strip('"').lower()
+    for part in like.split():
+        cleaned = part.strip().strip('"').lower()
+        if cleaned and cleaned not in tokens:
+            tokens.append(cleaned)
+    return tokens
+
+
+def platform_class(os_release):
+    """Classify a Red Hat family release for PQC support.
+
+    native: RHEL 10.1 and later, where predefined policies enable PQC.
+    transitional: RHEL 10.0 and RHEL 9.7 and later, where PQC is opt-in.
+    unsupported: any other parsed Red Hat family release, or a non-family OS.
+    unknown: os-release was missing or had no usable version.
+    """
+    if not isinstance(os_release, dict) or not os_release:
+        return 'unknown'
+    if os_release.get('present') is False:
+        return 'unknown'
+    tokens = os_identity_tokens(os_release)
+    if not tokens:
+        return 'unknown'
+    if not any(token in _RHEL_FAMILY_IDS for token in tokens):
+        return 'unsupported'
+    parsed = parse_os_version(os_release.get('version_id', ''))
+    if parsed is None:
+        return 'unknown'
+    major, minor = parsed
+    if major > 10 or (major == 10 and minor >= 1):
+        return 'native'
+    if major == 10 or (major == 9 and minor >= 7):
+        return 'transitional'
+    return 'unsupported'
+
+
+def crypto_policy_ready(profile, os_release):
+    """Return True when the active crypto-policy enables post-quantum algorithms.
+
+    An explicit PQ, TEST-PQ, or PQC subpolicy passes on every release.
+    NO-PQ fails on every release. On a native platform, DEFAULT, LEGACY,
+    FUTURE, and FIPS already include PQC and pass without a subpolicy.
+    """
+    if profile_disables_pqc(profile):
         return False
-    components = [part.strip().lower() for part in str(profile).split(':')]
-    return 'pqc' in components
+    if profile_enables_pqc(profile):
+        return True
+    if platform_class(os_release) != 'native':
+        return False
+    components = policy_components(profile)
+    if not components:
+        return False
+    return components[0] in _NATIVE_BASE_POLICIES
+
+
+def kem_lists_mlkem768(algorithm_text):
+    """Return True when a KEM listing contains ML-KEM-768 or an ML-KEM-768 hybrid."""
+    if not algorithm_text:
+        return False
+    return _MLKEM768.search(algorithm_text) is not None
+
+
+def active_openssl_providers(listing):
+    """Return provider ids whose status line says active."""
+    active = []
+    current = None
+    current_active = False
+    for raw_line in (listing or '').splitlines():
+        if not raw_line.strip() or raw_line.strip() == 'Providers:':
+            continue
+        if raw_line.startswith('  ') and not raw_line.startswith('   ') and ':' not in raw_line:
+            if current is not None and current_active:
+                active.append(current)
+            current = raw_line.strip()
+            current_active = False
+            continue
+        if current is not None and raw_line.strip().lower().startswith('status:'):
+            current_active = 'active' in raw_line.lower()
+    if current is not None and current_active:
+        active.append(current)
+    return active
+
+
+def modern_provider_loaded(listing):
+    """Return True when the default provider or oqsprovider is active."""
+    names = [name.lower() for name in active_openssl_providers(listing)]
+    return 'default' in names or 'oqsprovider' in names
+
+
+def directive_tokens(line):
+    """Return the comma-separated values of an sshd directive line."""
+    if not line:
+        return []
+    pieces = str(line).strip().split(None, 1)
+    if len(pieces) < 2:
+        return []
+    return [part.strip() for part in pieces[1].split(',') if part.strip()]
+
+
+def first_matching_line(lines, prefix):
+    """Return the first line whose stripped text starts with prefix."""
+    for line in lines or []:
+        if str(line).strip().startswith(prefix):
+            return str(line).strip()
+    return ''
+
+
+def mlkem768_kex_position(algorithms):
+    """Return prioritized, listed, or missing for mlkem768x25519-sha256."""
+    lowered = [item.lower() for item in algorithms]
+    if _MLKEM768_KEX not in lowered:
+        return 'missing'
+    if lowered[0] == _MLKEM768_KEX:
+        return 'prioritized'
+    return 'listed'
+
+
+def nginx_protocols_tls13_only(lines):
+    """Return True when every nginx ssl_protocols line allows only TLSv1.3."""
+    if not lines:
+        return False
+    for line in lines:
+        body = re.sub(r'(?i)^\s*ssl_protocols\s+', '', str(line).strip())
+        names = [tok.lower().strip(';') for tok in body.replace(';', ' ').split() if tok.strip(';')]
+        if set(names) != {'tlsv1.3'}:
+            return False
+    return True
+
+
+def apache_enabled_protocols(line):
+    """Return the TLS versions enabled by one Apache SSLProtocol line."""
+    body = re.sub(r'(?i)^SSLProtocol\s+', '', str(line).strip())
+    enabled = set()
+    for tok in body.split():
+        sign = tok[0] if tok[:1] in '+-' else ''
+        name = tok[1:] if sign else tok
+        key = name.lower()
+        if key == 'all':
+            enabled = set() if sign == '-' else set(_APACHE_TLS)
+            continue
+        canonical = {
+            'tlsv1': 'TLSv1',
+            'tlsv1.1': 'TLSv1.1',
+            'tlsv1.2': 'TLSv1.2',
+            'tlsv1.3': 'TLSv1.3',
+        }.get(key)
+        if canonical is None:
+            continue
+        if sign == '-':
+            enabled.discard(canonical)
+        else:
+            enabled.add(canonical)
+    return enabled
+
+
+def apache_protocols_tls13_only(lines):
+    """Return True when every Apache SSLProtocol line enables only TLS 1.3."""
+    if not lines:
+        return False
+    for line in lines:
+        if apache_enabled_protocols(line) != {_TLS13}:
+            return False
+    return True
+
+
+def rpm_package_installed(lines, name):
+    """Return True when rpm -q output shows name as an installed package."""
+    missing = 'package ' + name + ' is not installed'
+    installed_prefix = name + '-'
+    found = False
+    for line in lines or []:
+        text = str(line).strip()
+        if text.startswith(installed_prefix):
+            found = True
+        elif text.startswith(missing):
+            return False
+    return found
+
+
+def fact_is_true(value):
+    """Return True for a boolean or an Ansible yes/true string."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ('true', 'yes', '1')
+    return False
+
+
+def rpm_major_at_least(version_string, minimum_major):
+    """Return True when an `rpm --version` line has a major component >= minimum_major."""
+    if not version_string:
+        return False
+    match = _RPM_VERSION.search(version_string)
+    if match is None:
+        return False
+    return int(match.group(1)) >= minimum_major

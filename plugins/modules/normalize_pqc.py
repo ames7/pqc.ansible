@@ -96,8 +96,19 @@ import os
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     algorithm_is_pqc,
+    apache_protocols_tls13_only,
+    crypto_policy_ready,
+    directive_tokens,
+    fact_is_true,
+    first_matching_line,
+    kem_lists_mlkem768,
+    mlkem768_kex_position,
+    modern_provider_loaded,
+    nginx_protocols_tls13_only,
     openssl_version_at_least,
-    profile_enables_pqc,
+    platform_class,
+    rpm_major_at_least,
+    rpm_package_installed,
 )
 
 
@@ -117,6 +128,30 @@ AAP_IMPACT = {
     'pqc_crypto_policy_profile': {
         'impact': 'caution',
         'reason': 'Crypto-policies affect SSH, OpenSSL, and GnuTLS system-wide; verify sub-policy does not restrict algorithms needed by Controller.',
+    },
+    'pqc_os_release': {
+        'impact': 'caution',
+        'reason': 'Moving the host to a PQC-capable RHEL release replaces the operating system under Automation Controller.',
+    },
+    'pqc_openssl_kem768': {
+        'impact': 'caution',
+        'reason': 'ML-KEM-768 support arrives with an OpenSSL upgrade that SSH and Python also use.',
+    },
+    'pqc_openssl_providers': {
+        'impact': 'caution',
+        'reason': 'Loading a different OpenSSL provider changes the cryptographic library used by SSH and Python.',
+    },
+    'pqc_sshd_kex_mlkem768_priority': {
+        'impact': 'caution',
+        'reason': 'Putting mlkem768x25519-sha256 first changes the SSH key exchange Automation Controller negotiates.',
+    },
+    'pqc_sshd_hostkey_algorithms': {
+        'impact': 'caution',
+        'reason': 'Host key algorithm changes can break known_hosts verification from Automation Controller.',
+    },
+    'pqc_tls13_handshake': {
+        'impact': 'caution',
+        'reason': 'The local TLS listener may be a service Automation Controller calls during a job.',
     },
 }
 
@@ -153,6 +188,33 @@ def get_aap_impact(rule_id):
 def short_hash(value):
     """Create a short deterministic hash for path-based rule IDs."""
     return hashlib.sha256(value.encode()).hexdigest()[:8]
+
+
+def make_finding(rule_id, title, status, severity, category, description,
+                 check_text, fix_text, actual_value, expected_value, message,
+                 role, available, disruption):
+    """Build one CFF finding. Every field is required."""
+    return {
+        'rule_id': rule_id,
+        'title': title,
+        'status': status,
+        'severity': severity,
+        'category': category,
+        'description': description,
+        'check_text': check_text,
+        'fix_text': fix_text,
+        'evidence': {
+            'actual_value': actual_value,
+            'expected_value': expected_value,
+            'message': message,
+            'scanner_rule_id': rule_id,
+        },
+        'remediation': {
+            'role': role,
+            'available': available,
+            'disruption': disruption,
+        },
+    }
 
 
 def evaluate_openssl(report):
@@ -462,7 +524,8 @@ def evaluate_crypto_policy(report):
     fips_enabled = policy.get('fips_enabled', False)
     local_overrides = policy.get('local_overrides', [])
 
-    has_pqc_policy = profile_enables_pqc(profile)
+    has_pqc_policy = crypto_policy_ready(profile, report.get('os_release'))
+    release_class = platform_class(report.get('os_release') or {})
 
     findings.append({
         'rule_id': 'pqc_crypto_policy_profile',
@@ -471,14 +534,19 @@ def evaluate_crypto_policy(report):
         'severity': 'low',
         'category': 'System Configuration',
         'description': (
-            'The system-wide crypto-policy should enable PQC algorithm modules '
-            'to ensure all applications default to quantum-safe configurations.'
+            'The active crypto-policy must enable post-quantum algorithms. '
+            'On RHEL 10.1 and later, DEFAULT, LEGACY, FUTURE, and FIPS already do. '
+            'On RHEL 10.0 and RHEL 9.7 and later, a PQ or TEST-PQ subpolicy is required. '
+            'A NO-PQ subpolicy fails on every release.'
         ),
         'check_text': 'Run: update-crypto-policies --show',
-        'fix_text': 'Apply a crypto-policy sub-policy that enables PQC modules: update-crypto-policies --set DEFAULT:PQC',
+        'fix_text': (
+            'On RHEL 10.1 and later, use DEFAULT, LEGACY, FUTURE, or FIPS and remove NO-PQ. '
+            'On RHEL 9.7 and RHEL 10.0, set DEFAULT:TEST-PQ or DEFAULT:PQ.'
+        ),
         'evidence': {
-            'actual_value': f'Profile: {profile}, FIPS: {fips_enabled}',
-            'expected_value': 'Crypto-policy with PQC sub-policy enabled',
+            'actual_value': f'Profile: {profile}, FIPS: {fips_enabled}, platform: {release_class}',
+            'expected_value': 'TEST-PQ, PQ, or PQC subpolicy, or a native PQC base policy on RHEL 10.1+',
             'message': f'Local overrides: {len(local_overrides)} files',
             'scanner_rule_id': 'pqc_crypto_policy_profile',
         },
@@ -490,6 +558,497 @@ def evaluate_crypto_policy(report):
     })
 
     return findings
+
+
+def evaluate_os_release(report):
+    """Evaluate whether /etc/os-release names a PQC-capable RHEL release."""
+    os_release = report.get('os_release')
+    if not isinstance(os_release, dict) or not os_release:
+        return [make_finding(
+            'pqc_os_release',
+            'OS Release Is a PQC-Capable Platform',
+            'not_checked',
+            'high',
+            'System Configuration',
+            'The host must be RHEL 10.1 or later, or a transitional RHEL 10.0 or RHEL 9.7+ system.',
+            'Run: cat /etc/os-release',
+            'Use RHEL 10.1 or later. RHEL 10.0 and RHEL 9.7 and later are transitional.',
+            '(os-release was not collected)',
+            'RHEL >= 10.1, or RHEL 10.0, or RHEL >= 9.7',
+            'os_release was absent from the crypto report.',
+            'upgrade_os',
+            False,
+            'high',
+        )]
+
+    release_class = platform_class(os_release)
+    pretty = os_release.get('pretty_name') or os_release.get('name') or os_release.get('id') or 'unknown'
+    version_id = os_release.get('version_id') or 'unknown'
+    actual = f'{pretty} (VERSION_ID={version_id}, class={release_class})'
+    if release_class == 'unknown':
+        status = 'not_checked'
+    elif release_class == 'unsupported':
+        status = 'fail'
+    else:
+        status = 'pass'
+    return [make_finding(
+        'pqc_os_release',
+        'OS Release Is a PQC-Capable Platform',
+        status,
+        'high',
+        'System Configuration',
+        'RHEL 10.1 and later enable post-quantum cryptography in the default policy. '
+        'RHEL 10.0 and RHEL 9.7 and later can run it as a transitional configuration.',
+        'Run: cat /etc/os-release',
+        'Use RHEL 10.1 or later. RHEL 10.0 and RHEL 9.7 and later are transitional.',
+        actual,
+        'RHEL >= 10.1 (native) or RHEL 10.0 / RHEL >= 9.7 (transitional)',
+        f'ID={os_release.get("id", "")} ID_LIKE={os_release.get("id_like", "")}',
+        'upgrade_os',
+        False,
+        'high',
+    )]
+
+
+def evaluate_openssl_kem(report):
+    """Evaluate openssl list -kem-algorithms for ML-KEM-768."""
+    if 'openssl_kem_algorithms_rc' not in report and 'openssl_kem_algorithms' not in report:
+        status = 'not_checked'
+        actual = '(KEM algorithms were not collected)'
+        message = 'openssl list -kem-algorithms was not collected.'
+    else:
+        rc = int(report.get('openssl_kem_algorithms_rc', -1))
+        listing = report.get('openssl_kem_algorithms', '') or ''
+        if rc == -1:
+            status = 'not_checked'
+            actual = '(KEM algorithms were not collected)'
+            message = 'openssl list -kem-algorithms was not collected.'
+        elif rc != 0:
+            status = 'fail'
+            actual = listing or f'(command failed, rc={rc})'
+            message = f'openssl list -kem-algorithms exited {rc}.'
+        elif kem_lists_mlkem768(listing):
+            status = 'pass'
+            actual = listing
+            message = 'ML-KEM-768 or an ML-KEM-768 hybrid is listed.'
+        else:
+            status = 'fail'
+            actual = listing or '(no KEM algorithms listed)'
+            message = 'ML-KEM-768 was not listed.'
+    return [make_finding(
+        'pqc_openssl_kem768',
+        'OpenSSL Lists ML-KEM-768',
+        status,
+        'high',
+        'Cryptographic Libraries',
+        'OpenSSL must list ML-KEM-768 or a hybrid such as X25519MLKEM768.',
+        'Run: openssl list -kem-algorithms',
+        'Upgrade to OpenSSL 3.5 or later, which lists ML-KEM-768 from the default provider.',
+        actual,
+        'ML-KEM-768 or a hybrid such as X25519MLKEM768',
+        message,
+        'upgrade_openssl',
+        False,
+        'high',
+    )]
+
+
+def evaluate_openssl_providers(report):
+    """Evaluate openssl list -providers for a loaded modern provider."""
+    if 'openssl_providers_rc' not in report and 'openssl_providers' not in report:
+        status = 'not_checked'
+        actual = '(providers were not collected)'
+        message = 'openssl list -providers was not collected.'
+    else:
+        rc = int(report.get('openssl_providers_rc', -1))
+        listing = report.get('openssl_providers', '') or ''
+        if rc == -1:
+            status = 'not_checked'
+            actual = '(providers were not collected)'
+            message = 'openssl list -providers was not collected.'
+        elif rc != 0:
+            status = 'fail'
+            actual = listing or f'(command failed, rc={rc})'
+            message = f'openssl list -providers exited {rc}.'
+        elif modern_provider_loaded(listing):
+            status = 'pass'
+            actual = listing
+            message = 'The default provider or oqsprovider is active.'
+        else:
+            status = 'fail'
+            actual = listing or '(no providers listed)'
+            message = 'Neither the default provider nor oqsprovider is active.'
+    return [make_finding(
+        'pqc_openssl_providers',
+        'OpenSSL Providers Are Loaded',
+        status,
+        'medium',
+        'Cryptographic Libraries',
+        'The OpenSSL default provider, or oqsprovider on RHEL 10.0, must be active.',
+        'Run: openssl list -providers',
+        'Install and enable the OpenSSL default provider. On RHEL 10.0, install oqsprovider.',
+        actual,
+        'default or oqsprovider with status active',
+        message,
+        'upgrade_openssl',
+        False,
+        'medium',
+    )]
+
+
+def evaluate_sshd_kex_priority(report):
+    """Evaluate whether mlkem768x25519-sha256 is the first sshd KEX."""
+    crypto_lines = report.get('sshd_crypto_lines')
+    if crypto_lines is None:
+        return [make_finding(
+            'pqc_sshd_kex_mlkem768_priority',
+            'SSH KEX Prioritizes mlkem768x25519-sha256',
+            'not_checked',
+            'medium',
+            'SSH Configuration',
+            'sshd must offer mlkem768x25519-sha256 as its first key exchange.',
+            'Run: sshd -T | grep kexalgorithms',
+            'Prepend mlkem768x25519-sha256 to the effective KexAlgorithms list.',
+            '(sshd configuration was not collected)',
+            'mlkem768x25519-sha256 first in kexalgorithms',
+            'sshd_crypto_lines was absent from the crypto report.',
+            'remediate_sshd',
+            True,
+            'low',
+        )]
+
+    kex_line = first_matching_line(crypto_lines, 'KexAlgorithms')
+    if not kex_line:
+        status = 'not_checked'
+        message = 'sshd -T did not report kexalgorithms.'
+        actual = '(KexAlgorithms not reported)'
+    else:
+        position = mlkem768_kex_position(directive_tokens(kex_line))
+        actual = kex_line
+        if position == 'prioritized':
+            status = 'pass'
+            message = 'mlkem768x25519-sha256 is the first key exchange.'
+        elif position == 'listed':
+            status = 'fail'
+            message = 'mlkem768x25519-sha256 is listed but is not first.'
+        else:
+            status = 'fail'
+            message = 'mlkem768x25519-sha256 is not in the effective key exchange list.'
+    return [make_finding(
+        'pqc_sshd_kex_mlkem768_priority',
+        'SSH KEX Prioritizes mlkem768x25519-sha256',
+        status,
+        'medium',
+        'SSH Configuration',
+        'The effective sshd key exchange list must start with mlkem768x25519-sha256.',
+        'Run: sshd -T | grep kexalgorithms',
+        'Prepend mlkem768x25519-sha256 to the effective KexAlgorithms list.',
+        actual,
+        'mlkem768x25519-sha256 first in kexalgorithms',
+        message,
+        'remediate_sshd',
+        True,
+        'low',
+    )]
+
+
+def evaluate_sshd_hostkey_algorithms(report):
+    """Evaluate whether sshd host key algorithms include a hybrid or PQC name."""
+    crypto_lines = report.get('sshd_crypto_lines')
+    if crypto_lines is None:
+        status = 'not_checked'
+        actual = '(sshd configuration was not collected)'
+        message = 'sshd_crypto_lines was absent from the crypto report.'
+    else:
+        algo_line = first_matching_line(crypto_lines, 'HostKeyAlgorithms')
+        hostkey_lines = [str(line).strip() for line in crypto_lines if str(line).strip().startswith('HostKey ')]
+        if not algo_line:
+            status = 'not_checked'
+            actual = '(HostKeyAlgorithms not reported)'
+            message = 'sshd -T did not report hostkeyalgorithms.'
+        else:
+            algorithms = directive_tokens(algo_line)
+            actual = algo_line
+            if any(algorithm_is_pqc(algo) for algo in algorithms):
+                status = 'pass'
+                message = 'A post-quantum or hybrid host key algorithm is offered.'
+            else:
+                status = 'fail'
+                message = 'Host key algorithms are classical only.'
+            if hostkey_lines:
+                message = message + ' HostKey files: ' + ', '.join(hostkey_lines) + '.'
+    return [make_finding(
+        'pqc_sshd_hostkey_algorithms',
+        'SSH Host Key Algorithms Include a Hybrid Mechanism',
+        status,
+        'medium',
+        'SSH Configuration',
+        'Effective HostKeyAlgorithms must include a post-quantum or hybrid algorithm. '
+        'A classical-only list is not prepared for hybrid host keys.',
+        'Run: sshd -T | grep -E "hostkeyalgorithms|hostkey "',
+        'When OpenSSH provides a hybrid host key algorithm, offer it from HostKeyAlgorithms.',
+        actual,
+        'HostKeyAlgorithms containing a PQC or hybrid algorithm',
+        message,
+        'generate_pqc_ssh_hostkeys',
+        False,
+        'medium',
+    )]
+
+
+def _web_server_tls13_finding(server_name, rule_id, title, check_text, fix_text, server):
+    """Score one web server's protocol lines for a TLS 1.3-only configuration."""
+    if not isinstance(server, dict) or not server:
+        return make_finding(
+            rule_id, title, 'not_checked', 'medium', 'TLS Services',
+            f'{server_name} must allow only TLS 1.3. TLS 1.2 cannot negotiate ML-KEM.',
+            check_text, fix_text,
+            f'({server_name} configuration was not collected)',
+            'TLS 1.3 only',
+            f'{server_name} protocol lines were absent from the crypto report.',
+            'configure_tls13', False, 'medium',
+        )
+    if not fact_is_true(server.get('present')):
+        return make_finding(
+            rule_id, title, 'not_applicable', 'medium', 'TLS Services',
+            f'{server_name} must allow only TLS 1.3. TLS 1.2 cannot negotiate ML-KEM.',
+            check_text, fix_text,
+            f'{server_name} is not installed',
+            'TLS 1.3 only',
+            f'{server_name} is not installed, so it has no TLS listener to score.',
+            'configure_tls13', False, 'medium',
+        )
+    lines = server.get('protocol_lines') or []
+    checker = nginx_protocols_tls13_only if server_name == 'nginx' else apache_protocols_tls13_only
+    actual = '; '.join(str(line).strip() for line in lines) or '(no protocol directive)'
+    if checker(lines):
+        status = 'pass'
+        message = f'{server_name} allows only TLS 1.3.'
+    else:
+        status = 'fail'
+        message = f'{server_name} does not strictly enforce TLS 1.3.'
+    return make_finding(
+        rule_id, title, status, 'medium', 'TLS Services',
+        f'{server_name} must allow only TLS 1.3. TLS 1.2 cannot negotiate ML-KEM.',
+        check_text, fix_text, actual, 'TLS 1.3 only', message,
+        'configure_tls13', False, 'medium',
+    )
+
+
+def evaluate_web_tls13(report):
+    """Evaluate nginx and Apache protocol configuration for TLS 1.3 only."""
+    web = report.get('web_servers')
+    if not isinstance(web, dict):
+        web = {}
+    return [
+        _web_server_tls13_finding(
+            'nginx',
+            'pqc_nginx_tls13',
+            'nginx Allows Only TLS 1.3',
+            'Review ssl_protocols in the nginx configuration.',
+            'Set ssl_protocols TLSv1.3; for every nginx server that terminates TLS.',
+            web.get('nginx'),
+        ),
+        _web_server_tls13_finding(
+            'httpd',
+            'pqc_httpd_tls13',
+            'Apache Allows Only TLS 1.3',
+            'Review SSLProtocol in the Apache configuration.',
+            'Set SSLProtocol -all +TLSv1.3 for every Apache server that terminates TLS.',
+            web.get('httpd'),
+        ),
+    ]
+
+
+def evaluate_tls13_handshake(report):
+    """Evaluate a forced TLS 1.3 handshake to the local port 443 listener."""
+    probes = report.get('tls13_probes')
+    if probes is None:
+        return [make_finding(
+            'pqc_tls13_handshake',
+            'Local Port 443 Completes a TLS 1.3 Handshake',
+            'not_checked',
+            'high',
+            'TLS Services',
+            'A local TLS listener on port 443 must complete a TLS 1.3 handshake.',
+            'Run: openssl s_client -connect localhost:443 -tls1_3',
+            'Configure the listener for TLS 1.3. ML-KEM is not available in TLS 1.2.',
+            '(TLS 1.3 probe was not collected)',
+            'TLS 1.3 handshake on 127.0.0.1:443',
+            'tls13_probes was absent from the crypto report.',
+            'remediate_nginx_tls',
+            fact_is_true(report.get('nginx_present')),
+            'medium',
+        )]
+
+    probe = None
+    for item in probes:
+        if int(item.get('port', 0)) == 443:
+            probe = item
+            break
+    if probe is None:
+        return [make_finding(
+            'pqc_tls13_handshake',
+            'Local Port 443 Completes a TLS 1.3 Handshake',
+            'not_applicable',
+            'high',
+            'TLS Services',
+            'A local TLS listener on port 443 must complete a TLS 1.3 handshake.',
+            'Run: openssl s_client -connect localhost:443 -tls1_3',
+            'Configure the listener for TLS 1.3. ML-KEM is not available in TLS 1.2.',
+            'port 443 is not listening',
+            'TLS 1.3 handshake on 127.0.0.1:443',
+            'No listener was found on port 443.',
+            'remediate_nginx_tls',
+            fact_is_true(report.get('nginx_present')),
+            'medium',
+        )]
+
+    protocol = probe.get('protocol', 'unknown')
+    cipher = probe.get('cipher', 'unknown')
+    kex = probe.get('key_exchange', 'unknown')
+    ok = fact_is_true(probe.get('handshake_ok'))
+    return [make_finding(
+        'pqc_tls13_handshake',
+        'Local Port 443 Completes a TLS 1.3 Handshake',
+        'pass' if ok else 'fail',
+        'high',
+        'TLS Services',
+        'openssl s_client -tls1_3 against 127.0.0.1:443 must complete a TLS 1.3 handshake.',
+        'Run: openssl s_client -connect localhost:443 -tls1_3',
+        'Configure the listener for TLS 1.3. ML-KEM is not available in TLS 1.2.',
+        f'protocol={protocol}, cipher={cipher}, group={kex}',
+        'TLS 1.3 handshake on 127.0.0.1:443',
+        'Handshake completed.' if ok else 'TLS 1.3 handshake did not complete.',
+        'remediate_nginx_tls',
+        fact_is_true(report.get('nginx_present')),
+        'medium',
+    )]
+
+
+def evaluate_rpm_supply_chain(report):
+    """Evaluate pqrpm, the multisig DNF plugin, and RPMv6 signature support."""
+    rpm_pq = report.get('rpm_pq')
+    if not isinstance(rpm_pq, dict) or not rpm_pq:
+        absent = 'rpm_pq was absent from the crypto report.'
+        return [
+            make_finding(
+                'pqc_rpm_multisig_plugin',
+                'RPM Multi-Signature Plugin Is Installed',
+                'not_checked',
+                'medium',
+                'Supply Chain',
+                'dnf-plugin-multisig and pqrpm verify RPMv6 post-quantum signatures on RHEL 9.',
+                'Run: rpm -q dnf-plugin-multisig pqrpm',
+                'Install dnf-plugin-multisig. That package also installs pqrpm.',
+                '(RPM supply-chain facts were not collected)',
+                'dnf-plugin-multisig and pqrpm installed',
+                absent,
+                'install_pqrpm',
+                False,
+                'low',
+            ),
+            make_finding(
+                'pqc_rpm_v6_signatures',
+                'Package Manager Can Verify RPMv6 Signatures',
+                'not_checked',
+                'medium',
+                'Supply Chain',
+                'The host must verify dual-signed RPMv4 and RPMv6 packages.',
+                'Run: rpm --version and test -x /usr/lib/pqrpm/bin/rpmkeys',
+                'On RHEL 9.7 and later, install pqrpm. On RHEL 10.1 and later, system RPM 6 verifies RPMv6.',
+                '(RPM supply-chain facts were not collected)',
+                'pqrpm rpmkeys, or system RPM 6 or newer',
+                absent,
+                'install_pqrpm',
+                False,
+                'low',
+            ),
+        ]
+
+    if not fact_is_true(rpm_pq.get('rpm_present')):
+        message = 'rpm is not installed, so RPM signature checks do not apply.'
+        return [
+            make_finding(
+                'pqc_rpm_multisig_plugin',
+                'RPM Multi-Signature Plugin Is Installed',
+                'not_applicable',
+                'medium',
+                'Supply Chain',
+                'dnf-plugin-multisig and pqrpm verify RPMv6 post-quantum signatures on RHEL 9.',
+                'Run: rpm -q dnf-plugin-multisig pqrpm',
+                'Install dnf-plugin-multisig. That package also installs pqrpm.',
+                'rpm is not installed',
+                'dnf-plugin-multisig and pqrpm installed',
+                message,
+                'install_pqrpm',
+                False,
+                'low',
+            ),
+            make_finding(
+                'pqc_rpm_v6_signatures',
+                'Package Manager Can Verify RPMv6 Signatures',
+                'not_applicable',
+                'medium',
+                'Supply Chain',
+                'The host must verify dual-signed RPMv4 and RPMv6 packages.',
+                'Run: rpm --version and test -x /usr/lib/pqrpm/bin/rpmkeys',
+                'On RHEL 9.7 and later, install pqrpm. On RHEL 10.1 and later, system RPM 6 verifies RPMv6.',
+                'rpm is not installed',
+                'pqrpm rpmkeys, or system RPM 6 or newer',
+                message,
+                'install_pqrpm',
+                False,
+                'low',
+            ),
+        ]
+
+    lines = rpm_pq.get('query_lines') or []
+    plugin_installed = (
+        rpm_package_installed(lines, 'dnf-plugin-multisig')
+        or rpm_package_installed(lines, 'python3-dnf-plugin-multisig')
+    )
+    pqrpm_installed = rpm_package_installed(lines, 'pqrpm')
+    plugin_ok = plugin_installed and pqrpm_installed
+    version = rpm_pq.get('rpm_version', '')
+    rpmkeys = fact_is_true(rpm_pq.get('pqrpm_rpmkeys'))
+    v6_ok = rpmkeys or rpm_major_at_least(version, 6)
+    query_text = '; '.join(str(line) for line in lines) or '(no rpm -q output)'
+    return [
+        make_finding(
+            'pqc_rpm_multisig_plugin',
+            'RPM Multi-Signature Plugin Is Installed',
+            'pass' if plugin_ok else 'fail',
+            'medium',
+            'Supply Chain',
+            'dnf-plugin-multisig and pqrpm must both be installed so DNF can verify RPMv6 signatures.',
+            'Run: rpm -q dnf-plugin-multisig pqrpm',
+            'Install dnf-plugin-multisig. That package also installs pqrpm.',
+            query_text,
+            'dnf-plugin-multisig and pqrpm installed',
+            'Both packages are installed.' if plugin_ok else 'The multisig plugin or pqrpm is not installed.',
+            'install_pqrpm',
+            False,
+            'low',
+        ),
+        make_finding(
+            'pqc_rpm_v6_signatures',
+            'Package Manager Can Verify RPMv6 Signatures',
+            'pass' if v6_ok else 'fail',
+            'medium',
+            'Supply Chain',
+            'RPMv6 and dual signatures are verified by pqrpm on RHEL 9, or by system RPM 6 on RHEL 10.1 and later.',
+            'Run: rpm --version and test -x /usr/lib/pqrpm/bin/rpmkeys',
+            'On RHEL 9.7 and later, install pqrpm and import the classical and PQC release keys. '
+            'On RHEL 10.1 and later, system RPM verifies RPMv6 signatures.',
+            f'{version}; pqrpm rpmkeys={rpmkeys}',
+            'pqrpm rpmkeys, or system RPM 6 or newer',
+            'RPMv6 verification is available.' if v6_ok else 'Neither pqrpm nor RPM 6 is available.',
+            'install_pqrpm',
+            False,
+            'low',
+        ),
+    ]
 
 
 def build_summary(findings):
@@ -545,13 +1104,21 @@ def main():
     collected_at = report.get('collected_at', '')
 
     findings = []
+    findings.extend(evaluate_os_release(report))
     findings.extend(evaluate_openssl(report))
+    findings.extend(evaluate_openssl_kem(report))
+    findings.extend(evaluate_openssl_providers(report))
     findings.extend(evaluate_certificates(report))
     findings.extend(evaluate_nginx_certificates(report))
     findings.extend(evaluate_ssh_host_keys(report))
     findings.extend(evaluate_tls_services(report))
+    findings.extend(evaluate_web_tls13(report))
+    findings.extend(evaluate_tls13_handshake(report))
     findings.extend(evaluate_sshd_config(report))
+    findings.extend(evaluate_sshd_kex_priority(report))
+    findings.extend(evaluate_sshd_hostkey_algorithms(report))
     findings.extend(evaluate_crypto_policy(report))
+    findings.extend(evaluate_rpm_supply_chain(report))
 
     for f in findings:
         f['host'] = host

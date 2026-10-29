@@ -11,7 +11,7 @@ profile:
   name: "PQC Cryptographic Readiness"
   framework: "CUSTOM"
   version: "v1.0.0"
-  platform: "RHEL 8/9"
+  platform: "RHEL 8/9/10"
   scanner: "custom"
   oscap_xccdf_profile: ""
   remediation_playbook: "playbooks/remediate.yml"
@@ -26,4 +26,4 @@ profile:
       posture readiness for post-quantum migration.
   platform_spec:
     os_family: ["RedHat"]
-    os_version: ["8", "9"]
+    os_version: ["8", "9", "10"]

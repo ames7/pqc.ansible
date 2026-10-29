@@ -7,7 +7,7 @@ authors:
   - Nuno Martins (@nunom11)
   - Red Hat Ansible Security Team
 description: >
-  Post-Quantum Cryptography readiness compliance profile for RHEL 8/9.
+  Post-Quantum Cryptography readiness compliance profile for RHEL 8/9/10.
   Cryptographic posture discovery using native OS tools (openssl, ssh-keygen,
   ss, update-crypto-policies). Evaluates PQC readiness across certificates,
   SSH keys, TLS services, and crypto-policies. Produces Common Findings
