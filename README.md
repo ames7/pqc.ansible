@@ -93,6 +93,8 @@ Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS hand
 
 PQC remediation changes three controls. It does not issue post-quantum certificates. HashiCorp Vault remains a classical CA: a Vault reissue still fails the certificate checks until a PQC CA exists.
 
+**Vault certificate rotation is pending** HashiCorp Vault PQC certificate functionality. Until Vault can issue post-quantum certificates, this collection will not rotate certificates to PQC keys; classical Vault issuance stays report-only for the PQC score.
+
 | Role | Action | Vault Required |
 |------|--------|---------------|
 | `remediate_crypto_policy` | Appends the `PQC` subpolicy to the active crypto-policy when that module is installed | No |
