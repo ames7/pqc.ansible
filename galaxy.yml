@@ -7,16 +7,15 @@ authors:
   - Nuno Martins (@nunom11)
   - Red Hat Ansible Security Team
 description: >
-  Post-Quantum Cryptography readiness compliance profile for RHEL 8/9/10.
-  Cryptographic posture discovery using native OS tools (openssl, ssh-keygen,
-  ss, update-crypto-policies). Evaluates PQC readiness across certificates,
+  Unsupported demo collection for Post-Quantum Cryptography (PQC) readiness
+  on RHEL 8/9/10. Not an officially supported Red Hat product. Cryptographic
+  posture discovery using native OS tools (openssl, ssh-keygen, ss,
+  update-crypto-policies). Evaluates PQC readiness across certificates,
   SSH keys, TLS services, and crypto-policies. Produces Common Findings
-  Format (CFF) v1.0.0 JSON for the Backstage compliance plugin and
-  CycloneDX v1.6 Cryptography Bill of Materials (CBOM). Ingests CycloneDX
-  1.6/1.7 CBOMs and maps failed conditions to remediation roles with an
-  OPA Rego policy. Includes remediation playbooks using HashiCorp Vault
-  as a Certificate Authority. Installable as a compliance profile on the
-  AAP Compliance Pipelines.
+  Format (CFF) v1.0.0 JSON and CycloneDX v1.6 Cryptography Bill of Materials
+  (CBOM). Ingests CycloneDX 1.6/1.7 CBOMs and maps failed conditions to
+  remediation roles with an OPA Rego policy. Includes remediation playbooks
+  using HashiCorp Vault as a Certificate Authority.
 license:
   - GPL-3.0-or-later
 license_file: LICENSE
