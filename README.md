@@ -1,5 +1,7 @@
 # pqc.ansible
 
+> **Demo / unsupported.** This repository is a demonstration and proof-of-concept for Post-Quantum Cryptography (PQC) readiness with Ansible. It is **not** an officially supported Red Hat product, is not covered by Red Hat Support, and has no SLA or guaranteed maintenance. Use at your own risk; do not treat it as production-ready guidance without your own validation.
+
 Post-Quantum Cryptography (PQC) readiness assessment and remediation for RHEL 8/9, delivered as an Ansible collection.
 
 Evaluates cryptographic posture across 8 categories using native OS tools, produces standards-aligned output (CFF v1.0.0 + CycloneDX v1.6 CBOM), and provides automated remediation through HashiCorp Vault as a Certificate Authority.
@@ -14,12 +16,6 @@ Evaluates cryptographic posture across 8 categories using native OS tools, produ
 | **Requires Ansible** | >= 2.16.0 |
 
 ## Installation
-
-From Automation Hub (requires AAP subscription):
-
-```bash
-ansible-galaxy collection install pqc.ansible
-```
 
 From source:
 
@@ -230,16 +226,12 @@ See `docs/examples/` for complete sample playbooks.
 
 | Playbook | Description |
 |----------|-------------|
-| `pqc_pipeline` | Pipeline-compatible 2-play assessment (Direct POST to Backstage) |
+| `pqc_pipeline` | Example 2-play assessment playbook |
 | `remediate` | Crypto-policy, nginx TLS groups, and SSH KEX |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |
 | `vault_deploy` | Deploy Vault server |
 | `vault_pki_setup` | Configure PKI CA hierarchy |
-
-## AAP Compliance Pipelines
-
-This collection is designed as a compliance profile for the [AAP Compliance Pipelines](https://github.com/cross-logic/aap-compliance-pipelines) Backstage plugin. Controller job templates for an existing AAP are created from `demo/playbooks/configure_aap.yml`.
 
 ## Testing
 
@@ -271,4 +263,3 @@ GPL-3.0-or-later — see [LICENSE](LICENSE).
 ## Authors
 
 - Nuno Martins ([@nunom11](https://github.com/nunom11))
-- Red Hat Ansible Security Team
