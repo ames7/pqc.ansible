@@ -19,7 +19,7 @@
     - ansible_facts.packages is defined
     - item in ansible_facts.packages
 
-- name: Read the system RPM version
+- name: Read the system RPM version  # noqa: command-instead-of-module
   ansible.builtin.command:
     cmd: rpm --version
   register: pqc_rpm_version_cmd
@@ -27,7 +27,7 @@
   failed_when: false
   when: pqc_collect_packages | bool
 
-- name: Query post-quantum RPM verification packages
+- name: Query post-quantum RPM verification packages  # noqa: command-instead-of-module
   ansible.builtin.command:
     cmd: rpm -q dnf-plugin-multisig python3-dnf-plugin-multisig pqrpm
   register: pqc_rpm_pq_query

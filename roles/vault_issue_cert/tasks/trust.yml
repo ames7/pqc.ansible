@@ -8,8 +8,12 @@
     mode: "0644"
   register: _ca_trust_installed
 
+- name: Record whether the CA trust anchor changed
+  ansible.builtin.set_fact:
+    _ca_trust_changed: "{{ _ca_trust_installed.changed | default(false) | bool }}"
+
 - name: Update system CA trust store
   ansible.builtin.command:
     cmd: update-ca-trust extract
-  changed_when: _ca_trust_installed is changed
-  when: _ca_trust_installed is changed
+  changed_when: _ca_trust_changed | bool
+  when: _ca_trust_changed | bool

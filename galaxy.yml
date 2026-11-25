@@ -1,7 +1,7 @@
 ---
 namespace: pqc
 name: ansible
-version: 0.4.0
+version: 1.0.0
 readme: README.md
 authors:
   - Nuno Martins (@nunom11)
@@ -51,4 +51,3 @@ build_ignore:
   - extensions
   - demo/DEMO_SCRIPT.md
   - README-PQC-Discovery.md
-

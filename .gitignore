@@ -10,6 +10,8 @@ reports/
 dist/
 build/
 .ansible/
+.venv-vc/
+.vc-tmp/
 
 # AAP Compliance / Backstage integration (not for public demo)
 playbooks/pqc_pipeline.yml

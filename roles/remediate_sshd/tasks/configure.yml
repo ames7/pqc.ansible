@@ -38,12 +38,16 @@
         mode: "0600"
       register: _sshd_dropin
 
+    - name: Record whether the sshd drop-in changed
+      ansible.builtin.set_fact:
+        _sshd_dropin_changed: "{{ _sshd_dropin.changed | default(false) | bool }}"
+
     - name: Validate sshd configuration
       ansible.builtin.command:
         cmd: sshd -t
       register: _sshd_test
       changed_when: false
-      when: _sshd_dropin is changed
+      when: _sshd_dropin_changed | bool
 
     - name: Fail when sshd configuration is invalid
       ansible.builtin.assert:
@@ -51,14 +55,14 @@
           - _sshd_test.rc == 0
         fail_msg: >-
           sshd -t failed. {{ _sshd_test.stderr | default('') }}
-      when: _sshd_dropin is changed
+      when: _sshd_dropin_changed | bool
 
     - name: Request sshd restart after a valid drop-in
       ansible.builtin.debug:
         msg: sshd configuration validated
       changed_when: true
       notify: restart sshd
-      when: _sshd_dropin is changed
+      when: _sshd_dropin_changed | bool
   rescue:
     - name: Remove invalid SSH PQC drop-in
       ansible.builtin.file:

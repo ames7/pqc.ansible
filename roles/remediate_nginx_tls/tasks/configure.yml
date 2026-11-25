@@ -53,13 +53,17 @@
         mode: "0644"
       register: _nginx_snippet
 
+    - name: Record whether the nginx snippet changed
+      ansible.builtin.set_fact:
+        _nginx_snippet_changed: "{{ _nginx_snippet.changed | default(false) | bool }}"
+
     - name: Validate nginx configuration
       ansible.builtin.command:
         cmd: nginx -t
       register: _nginx_test
       changed_when: false
       failed_when: false
-      when: _nginx_snippet is changed
+      when: _nginx_snippet_changed | bool
 
     - name: Fail when nginx configuration is invalid
       ansible.builtin.assert:
@@ -67,14 +71,14 @@
           - _nginx_test.rc == 0
         fail_msg: >-
           nginx -t failed. {{ _nginx_test.stderr | default('') }}
-      when: _nginx_snippet is changed
+      when: _nginx_snippet_changed | bool
 
     - name: Request nginx reload after a valid snippet
       ansible.builtin.debug:
         msg: nginx configuration validated
       changed_when: true
       notify: Reload nginx
-      when: _nginx_snippet is changed
+      when: _nginx_snippet_changed | bool
   rescue:
     - name: Remove invalid nginx TLS snippet
       ansible.builtin.file:

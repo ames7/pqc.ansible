@@ -5,8 +5,14 @@ exclude_paths:
   - tests/
   - .github/
   - demo/
+  - .venv-vc/
+  - .vc-tmp/
 
-skip_list: []
+# Shared cross-role prefixes (vault_*, pqc_*, remediate_*) are intentional so
+# Vault address/token and PQC remediation vars stay consistent across roles in
+# one playbook. Renaming per role would break the published variable contract.
+skip_list:
+  - var-naming[no-role-prefix]  # shared vault_/pqc_/remediate_ vars across roles
 
 warn_list:
   - experimental

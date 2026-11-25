@@ -24,11 +24,13 @@
 - name: "Extract server_name from nginx config"
   ansible.builtin.shell:
     cmd: >-
+      set -o pipefail;
       grep -h 'server_name' {{ _site.config_file }}
       | grep -v '#'
       | head -1
       | awk '{for(i=2;i<=NF;i++) printf "%s ", $i}'
       | tr -d ';'
+    executable: /bin/bash
   register: _nginx_server_names
   changed_when: false
 

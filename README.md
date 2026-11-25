@@ -10,30 +10,40 @@ Evaluates cryptographic posture across 8 categories using native OS tools, produ
 |----------|-------|
 | **Namespace** | `pqc` |
 | **Collection** | `ansible` |
-| **Version** | 0.4.0 |
+| **Version** | 1.0.0 |
 | **Platforms** | RHEL 8, RHEL 9, RHEL 10 |
 | **License** | GPL-3.0-or-later |
 | **Requires Ansible** | >= 2.16.0 |
 
 ## Installation
 
-From source:
+From Automation Hub (recommended):
+
+```bash
+ansible-galaxy collection install pqc.ansible
+```
+
+From a locally built tarball:
 
 ```bash
 ansible-galaxy collection build .
-ansible-galaxy collection install pqc-ansible-0.4.0.tar.gz
+ansible-galaxy collection install pqc-ansible-1.0.0.tar.gz
 ```
 
 ## Dependencies
 
-| Collection | Minimum Version |
-|------------|----------------|
-| `community.crypto` | >= 2.0.0 |
-| `ansible.posix` | >= 1.5.0 |
-| `community.general` | >= 5.0.0 |
-| `community.hashi_vault` | >= 6.0.0 |
+Collection dependencies (declared in `galaxy.yml`). Names under the `community.*`
+namespace are **community** collections — not Red Hat Supported Content:
 
-Python: `hvac >= 2.1.0` (for Vault operations only).
+| Collection | Minimum Version | Support |
+|------------|-----------------|---------|
+| `community.crypto` | >= 2.0.0 | Community |
+| `community.general` | >= 5.0.0 | Community |
+| `community.hashi_vault` | >= 6.0.0 | Community |
+| `ansible.posix` | >= 1.5.0 | Ansible |
+| `ansible.windows` | >= 2.0.0 | Ansible |
+
+Python (see `requirements.txt`): `hvac>=2.1.0` (Vault operations only).
 
 ## What It Does
 

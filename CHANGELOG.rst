@@ -4,6 +4,17 @@ pqc.ansible Release Notes
 
 .. contents:: Topics
 
+v1.0.0
+======
+
+Minor Changes
+--------------
+
+- Version bump to ``1.0.0`` for Validated Content readiness.
+- Document Automation Hub install as the primary path; label community
+  collection dependencies; add ``requirements.txt`` (``hvac>=2.1.0``) and
+  ``CODEOWNERS``.
+
 v0.4.0
 ======
 

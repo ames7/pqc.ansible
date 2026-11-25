@@ -24,8 +24,10 @@
 - name: Parse SSL certificate paths from nginx configs
   ansible.builtin.shell:
     cmd: >-
+      set -o pipefail;
       printf 'cert %s\n' "$(grep -h -E '^[[:space:]]*ssl_certificate[[:space:]]' {{ item.path }} | grep -v '#' | head -1 | awk '{print $2}' | tr -d ';')";
       printf 'key %s\n' "$(grep -h -E '^[[:space:]]*ssl_certificate_key[[:space:]]' {{ item.path }} | grep -v '#' | head -1 | awk '{print $2}' | tr -d ';')"
+    executable: /bin/bash
   loop: "{{ _nginx_ssl_configs.files | default([]) }}"
   loop_control:
     label: "{{ item.path }}"
