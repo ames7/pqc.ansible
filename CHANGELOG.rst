@@ -35,9 +35,8 @@ Minor Changes
   a full 18-rule compliance profile with AAP-impact classifications, and
   demo playbooks qualify findings against ``demo/opa/pqc_compliance.rego``,
   publish a policy-feedback report, and verify remediation afterward.
-- Added the demo script (``demo/DEMO_SCRIPT.md``), an explainer, and a
-  CBOM animation page (``demo/pqc-demo-animation.html``) for presenting
-  the collection.
+- Added demo materials (explainer and
+  ``demo/pqc-demo-animation.html``) for presenting the collection.
 - Added ``crypto_posture_snapshot_windows``, a read-only Windows discovery
   role over WinRM: Schannel TLS supported groups (``Get-TlsEccCurve``) for
   ML-KEM hybrids, OpenSSH for Windows install/version state, and the
@@ -144,8 +143,6 @@ Major Changes
   OpenSSL runtime, system certificates, nginx certificates, TLS services,
   SSH host keys, sshd configuration, and package versions.
 - ``normalize_pqc`` module — transforms discovery data to Common Findings
-  Format (CFF) v1.0.0 JSON for the Backstage compliance plugin.
-- Pipeline playbook (``pqc_pipeline.yml``) for AAP Compliance Pipelines
-  integration with Direct POST to ``/api/compliance/findings/ingest``.
+  Format (CFF) v1.0.0 JSON.
 - HTML and PDF report generation via Jinja2 templates.
 - Support for RHEL 8 and RHEL 9 target hosts.

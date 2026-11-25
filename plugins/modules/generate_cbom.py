@@ -28,7 +28,7 @@ options:
     type: str
     required: false
 author:
-  - Red Hat Ansible Automation Platform
+  - Nuno Martins (@nunom11)
 '''
 
 EXAMPLES = r'''

@@ -6,7 +6,7 @@ vault_skip_tls_verify: false
 vault_pki_root_path: pki
 vault_pki_root_max_ttl: "87600h"
 vault_pki_root_common_name: "PQC Root CA"
-vault_pki_root_organization: "PQC-AAP"
+vault_pki_root_organization: "PQC Demo"
 vault_pki_root_country: "US"
 vault_pki_root_ttl: "87600h"
 vault_pki_root_key_type: ec
@@ -17,7 +17,7 @@ vault_pki_root_issuer_name: pqc-root-ca
 vault_pki_intermediate_path: pki_int
 vault_pki_intermediate_max_ttl: "43800h"
 vault_pki_intermediate_common_name: "PQC Intermediate CA"
-vault_pki_intermediate_organization: "PQC-AAP"
+vault_pki_intermediate_organization: "PQC Demo"
 vault_pki_intermediate_country: "US"
 vault_pki_intermediate_ttl: "43800h"
 vault_pki_intermediate_key_type: ec

@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: remediate_nginx_tls
-  author: PQC-AAP
+  author: Nuno Martins (@nunom11)
   description: Replace nginx TLS certificates with Vault-issued certs and configure PQC key exchange.
   license: MIT
   min_ansible_version: "2.14"

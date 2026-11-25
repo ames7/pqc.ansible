@@ -10,7 +10,7 @@ short_description: Normalize PQC crypto posture report to Common Findings Format
 description:
   - Accepts the pqc_crypto_report fact produced by the crypto_posture_snapshot role.
   - Transforms each cryptographic asset into a pass/fail finding using PQC readiness rules.
-  - Output conforms to CFF v1.0.0 for consumption by the Backstage compliance plugin.
+  - Output conforms to CFF v1.0.0 for compliance dashboards and report tooling.
   - Read-only evaluation — does not modify any system state.
 version_added: "0.1.0"
 options:
@@ -29,13 +29,13 @@ options:
   output_file:
     description: >
       Optional path to write the normalized CFF JSON output.
-      If omitted, findings are returned only in the module result (suitable for pipeline mode).
+      If omitted, findings are returned only in the module result.
     type: str
     required: false
   scan_id:
     description: >
-      Scan UUID assigned by the Backstage compliance plugin. Overrides the
-      auto-generated hash-based scan ID in scan_metadata.
+      Optional scan UUID. Overrides the auto-generated hash-based scan ID
+      in scan_metadata.
     type: str
     required: false
   certification_status:
@@ -48,11 +48,11 @@ options:
     type: str
     default: ''
 author:
-  - Red Hat Ansible Automation Platform
+  - Nuno Martins (@nunom11)
 '''
 
 EXAMPLES = r'''
-- name: Normalize PQC report for Backstage pipeline
+- name: Normalize PQC report to CFF
   normalize_pqc:
     crypto_report: "{{ pqc_crypto_report }}"
   register: pqc_normalized
@@ -71,7 +71,7 @@ EXAMPLES = r'''
 
 RETURN = r'''
 findings:
-  description: List of CFF v1.0.0 findings for consumption by the Backstage plugin
+  description: List of CFF v1.0.0 findings
   returned: always
   type: list
   elements: dict

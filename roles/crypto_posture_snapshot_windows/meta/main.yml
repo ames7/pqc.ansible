@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: crypto_posture_snapshot_windows
-  author: PQC-AAP
+  author: Nuno Martins (@nunom11)
   description: Read-only cryptographic posture snapshot for Windows hosts.
   license: MIT
   min_ansible_version: "2.14"

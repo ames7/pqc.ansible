@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: vault_issue_cert
-  author: PQC-AAP
+  author: Nuno Martins (@nunom11)
   description: Issue a certificate from Vault PKI and deploy it to the target host.
   license: MIT
   min_ansible_version: "2.14"

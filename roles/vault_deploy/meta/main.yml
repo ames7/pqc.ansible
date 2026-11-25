@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: vault_deploy
-  author: PQC-AAP
+  author: Nuno Martins (@nunom11)
   description: Deploy and initialize HashiCorp Vault server for PQC certificate authority.
   license: MIT
   min_ansible_version: "2.14"

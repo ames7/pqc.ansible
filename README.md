@@ -226,7 +226,6 @@ See `docs/examples/` for complete sample playbooks.
 
 | Playbook | Description |
 |----------|-------------|
-| `pqc_pipeline` | Example 2-play assessment playbook |
 | `remediate` | Crypto-policy, nginx TLS groups, and SSH KEX |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |

@@ -10,3 +10,10 @@ reports/
 dist/
 build/
 .ansible/
+
+# AAP Compliance / Backstage integration (not for public demo)
+playbooks/pqc_pipeline.yml
+meta/compliance-profile.yml
+extensions/patterns/
+demo/DEMO_SCRIPT.md
+README-PQC-Discovery.md

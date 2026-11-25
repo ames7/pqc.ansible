@@ -5,7 +5,6 @@ version: 0.4.0
 readme: README.md
 authors:
   - Nuno Martins (@nunom11)
-  - Red Hat Ansible Security Team
 description: >
   Unsupported demo collection for Post-Quantum Cryptography (PQC) readiness
   on RHEL 8/9/10. Not an officially supported Red Hat product. Cryptographic
@@ -47,3 +46,9 @@ build_ignore:
   - tests/output
   - ee
   - demo
+  - playbooks/pqc_pipeline.yml
+  - meta/compliance-profile.yml
+  - extensions
+  - demo/DEMO_SCRIPT.md
+  - README-PQC-Discovery.md
+

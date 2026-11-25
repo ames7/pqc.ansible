@@ -73,7 +73,7 @@ options:
     type: str
     required: false
 author:
-  - Red Hat Ansible Security Team (@ansible-security)
+  - Nuno Martins (@nunom11)
 '''
 
 EXAMPLES = r'''
@@ -308,7 +308,7 @@ def _normalize_engine_findings(raw_findings, module):
 
 
 def _post_process(findings, host):
-    """Attach CFF fields the Backstage pipeline expects, like normalize_pqc."""
+    """Attach CFF fields expected by report tooling, like normalize_pqc."""
     for f in findings:
         f.setdefault('host', host)
         ev = f.get('evidence') or {}

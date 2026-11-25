@@ -2,8 +2,7 @@
 # Standalone PQC normalization utility.
 #
 # Requires pqc_crypto_report fact from a prior crypto_posture_snapshot run.
-# Available for debugging, re-processing saved reports, and Tier 2 scanner reuse.
-# In production, normalization is handled by Play 2 of pqc_pipeline.yml.
+# Available for debugging, re-processing saved reports, and scanner reuse.
 
 - name: Normalize PQC crypto posture to Common Findings Format
   hosts: all
@@ -17,14 +16,14 @@
           - pqc_crypto_report | length > 0
         fail_msg: >-
           pqc_crypto_report fact is missing. Run the crypto_posture_snapshot role
-          before this playbook (or use playbooks/pqc_pipeline.yml for the full flow).
+          before this playbook.
 
     - name: Normalize crypto posture report to CFF
       pqc.ansible.normalize_pqc:
         crypto_report: "{{ pqc_crypto_report }}"
       register: pqc_normalized
 
-    - name: Expose findings as ansible_facts for Backstage consumption
+    - name: Expose findings as ansible_facts
       ansible.builtin.set_fact:
         findings: "{{ pqc_normalized.findings }}"
         pqc_summary: "{{ pqc_normalized.summary }}"
