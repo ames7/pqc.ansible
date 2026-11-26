@@ -270,7 +270,7 @@
                 {% for cert in pqc_crypto_report.nginx_certificates %}
                 <tr>
                     <td class="mono">{{ cert.path }}</td>
-                    <td>{{ cert.public_key_type | default('—') }}</td>
+                    <td>{{ cert.public_key | default(cert.public_key_algorithm) | default('—') }}</td>
                     <td>{{ cert.public_key_size | default('—') }}</td>
                     <td class="mono">{{ cert.signature_algorithm | default('—') }}</td>
                     <td>{{ cert.not_after | default('—') }}</td>

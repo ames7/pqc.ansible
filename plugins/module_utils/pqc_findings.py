@@ -16,6 +16,11 @@ __metaclass__ = type
 import hashlib
 import re
 
+from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+    algorithm_is_pqc,
+    crypto_policy_ready,
+)
+
 AAP_IMPACT = {
     'pqc_openssl_mlkem_support': {
         'impact': 'caution',
@@ -124,15 +129,9 @@ def build_summary(findings):
 
 # ---------------------------------------------------------------------------
 # CBOM classification — keep in sync with policies/cbom_pqc.rego.
-# PQC markers are checked BEFORE classical markers so hybrid names such as
-# x25519mlkem768 classify as PQC, not classical.
+# Post-quantum names are classified by algorithm_is_pqc before these
+# classical markers, so a hybrid such as x25519mlkem768 stays PQC.
 # ---------------------------------------------------------------------------
-
-PQC_MARKERS = (
-    'ml-kem', 'mlkem', 'kyber', 'sntrup',
-    'ml-dsa', 'mldsa', 'dilithium',
-    'slh-dsa', 'sphincs', 'falcon',
-)
 
 CLASSICAL_KEX_MARKERS = (
     'x25519', 'x448', 'ecdh', 'ecdhe', 'diffie-hellman',
@@ -159,12 +158,15 @@ def component_text(component):
     cp = component.get('cryptoProperties') or {}
     ap = cp.get('algorithmProperties') or {}
     rmp = cp.get('relatedCryptoMaterialProperties') or {}
+    protocol = cp.get('protocolProperties') or {}
 
     for value in (
         component.get('name'),
         component.get('bom-ref'),
         cp.get('type'),
+        cp.get('assetType'),
         cp.get('oid'),
+        protocol.get('type'),
         ap.get('parameterSetIdentifier'),
         ap.get('algorithmFamily'),
         ap.get('oid'),
@@ -173,6 +175,10 @@ def component_text(component):
     ):
         if isinstance(value, str):
             parts.append(value.lower())
+
+    for suite in protocol.get('cipherSuites') or []:
+        if isinstance(suite, dict) and isinstance(suite.get('name'), str):
+            parts.append(suite['name'].lower())
 
     for item in rmp.get('relatedCryptoAssets') or []:
         if isinstance(item, dict) and isinstance(item.get('ref'), str):
@@ -190,30 +196,89 @@ def has_any(text, markers):
     return any(marker in text for marker in markers)
 
 
-def ssh_context(text):
-    """Return True when the component text mentions SSH."""
-    return 'ssh' in text
+def has_bounded_marker(text, markers):
+    """Return True when a marker is a whole token, not a piece of a longer word."""
+    lowered = str(text or '').lower()
+    for marker in markers:
+        if re.search(
+                r'(?:^|[^a-z0-9])' + re.escape(marker) + r'(?:[^a-z0-9]|$)',
+                lowered,
+        ):
+            return True
+    return False
 
 
-def nginx_context(text):
-    """Return True when the component text mentions nginx or HTTP."""
-    return 'nginx' in text or 'http' in text
+def _protocol_type(component):
+    """Return the CycloneDX protocolProperties.type, lowercased."""
+    crypto = component.get('cryptoProperties') or {}
+    protocol = crypto.get('protocolProperties') or {}
+    return str(protocol.get('type') or '').strip().lower()
 
 
-def _listener_remediation(text):
+def _property_values(component):
+    """Return lowercased property values on one component."""
+    values = []
+    for prop in component.get('properties') or []:
+        if isinstance(prop, dict) and isinstance(prop.get('value'), str):
+            values.append(prop['value'].strip().lower())
+    return values
+
+
+def _named_property(component, name):
+    """Return one property value, or an empty string."""
+    for prop in component.get('properties') or []:
+        if isinstance(prop, dict) and prop.get('name') == name and isinstance(prop.get('value'), str):
+            return prop['value'].strip()
+    return ''
+
+
+def service_for(component):
+    """Return ssh, nginx, or an empty string.
+
+    A URL is not a service. The letters http inside https do not select nginx.
+    """
+    protocol = _protocol_type(component)
+    named = _named_property(component, 'pqc:service').lower()
+    values = _property_values(component)
+    if protocol == 'ssh' or named == 'ssh':
+        return 'ssh'
+    if protocol == 'nginx' or named == 'nginx' or 'nginx' in values:
+        return 'nginx'
+    return ''
+
+
+def is_tls_protocol(component):
+    """Return True when the component is a TLS protocol asset."""
+    crypto = component.get('cryptoProperties') or {}
+    if crypto.get('assetType') != 'protocol':
+        return False
+    return _protocol_type(component) == 'tls'
+
+
+def is_ssh_protocol(component):
+    """Return True when the component is an SSH protocol asset."""
+    crypto = component.get('cryptoProperties') or {}
+    if crypto.get('assetType') != 'protocol':
+        return False
+    return service_for(component) == 'ssh'
+
+
+def _listener_remediation(component):
     """Map a listener/protocol condition to its remediation."""
-    if ssh_context(text):
+    kind = service_for(component)
+    if kind == 'ssh':
         return 'remediate_sshd', 'ansible', 'low'
-    if nginx_context(text):
+    if kind == 'nginx':
         return 'remediate_nginx_tls', 'ansible', 'medium'
     return 'configure_tls13', 'manual', 'medium'
 
 
-def _kex_remediation(text):
+def _kex_remediation(component):
     """Map a key-exchange algorithm condition to its remediation."""
-    if ssh_context(text):
+    kind = service_for(component)
+    if kind == 'ssh':
         return 'remediate_sshd', 'ansible', 'low'
-    if nginx_context(text):
+    if kind == 'nginx':
         return 'remediate_nginx_tls', 'ansible', 'medium'
     return '', 'manual', 'medium'
 
@@ -308,8 +373,8 @@ def evaluate_cbom_builtin(cbom):
 
         asset_type = cp.get('assetType', '')
 
-        if asset_type == 'protocol' and 'tls' in text:
-            if has_any(text, PQC_MARKERS):
+        if is_tls_protocol(comp):
+            if algorithm_is_pqc(text):
                 findings.append(_cbom_finding(
                     'pqc_cbom_protocol_mlkem',
                     'TLS Protocol Offers an ML-KEM Key Exchange',
@@ -322,7 +387,7 @@ def evaluate_cbom_builtin(cbom):
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
             else:
-                role, automation, disruption = _listener_remediation(text)
+                role, automation, disruption = _listener_remediation(comp)
                 findings.append(_cbom_finding(
                     'pqc_cbom_protocol_mlkem',
                     'TLS Protocol Offers No ML-KEM Key Exchange',
@@ -339,7 +404,7 @@ def evaluate_cbom_builtin(cbom):
             tokens = _TLS_VERSION_TOKEN.findall(
                 ' '.join([str(comp.get('version') or ''), str(name)]))
             if tokens and tokens[-1] != '1.3':
-                role, automation, disruption = _listener_remediation(text)
+                role, automation, disruption = _listener_remediation(comp)
                 findings.append(_cbom_finding(
                     'pqc_cbom_protocol_tls13',
                     'TLS Protocol Version Is Below 1.3',
@@ -357,7 +422,7 @@ def evaluate_cbom_builtin(cbom):
             primitive = str((cp.get('algorithmProperties') or {}).get('primitive', ''))
             if primitive not in ('kem', 'key-agree'):
                 continue
-            if has_any(text, PQC_MARKERS):
+            if algorithm_is_pqc(text):
                 findings.append(_cbom_finding(
                     'pqc_cbom_algorithm_kex',
                     'Key-Exchange Algorithm Is Post-Quantum',
@@ -369,8 +434,8 @@ def evaluate_cbom_builtin(cbom):
                     {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_algorithm_kex'},
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
-            elif has_any(text, CLASSICAL_KEX_MARKERS):
-                role, automation, disruption = _kex_remediation(text)
+            elif has_bounded_marker(text, CLASSICAL_KEX_MARKERS):
+                role, automation, disruption = _kex_remediation(comp)
                 findings.append(_cbom_finding(
                     'pqc_cbom_algorithm_kex',
                     'Key-Exchange Algorithm Is Classical Only',
@@ -385,8 +450,32 @@ def evaluate_cbom_builtin(cbom):
                     {'role': role, 'automation': automation, 'disruption': disruption},
                 ))
 
+        if is_ssh_protocol(comp):
+            if algorithm_is_pqc(text):
+                findings.append(_cbom_finding(
+                    'pqc_cbom_ssh_kex',
+                    'SSH Protocol Offers a Post-Quantum Key Exchange',
+                    'pass', 'high', 'SSH Configuration', ref,
+                    'SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.',
+                    'Run: sshd -T | grep kexalgorithms',
+                    'No action required.',
+                    {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_ssh_kex'},
+                    {'role': '', 'automation': 'none', 'disruption': 'low'},
+                ))
+            else:
+                findings.append(_cbom_finding(
+                    'pqc_cbom_ssh_kex',
+                    'SSH Protocol Offers No Post-Quantum Key Exchange',
+                    'fail', 'high', 'SSH Configuration', ref,
+                    'SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.',
+                    'Run: sshd -T | grep kexalgorithms',
+                    'Prepend a supported PQC KEX algorithm. pqc.ansible.remediate_sshd does this.',
+                    {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_ssh_kex'},
+                    {'role': 'remediate_sshd', 'automation': 'ansible', 'disruption': 'low'},
+                ))
+
         if asset_type == 'certificate':
-            if has_any(text, PQC_MARKERS):
+            if algorithm_is_pqc(text):
                 findings.append(_cbom_finding(
                     'pqc_cbom_certificate_signature',
                     'Certificate Uses a Post-Quantum Signature',
@@ -398,7 +487,7 @@ def evaluate_cbom_builtin(cbom):
                     {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_certificate_signature'},
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
-            elif has_any(text, CLASSICAL_SIGNATURE_MARKERS):
+            elif has_bounded_marker(text, CLASSICAL_SIGNATURE_MARKERS):
                 findings.append(_cbom_finding(
                     'pqc_cbom_certificate_signature',
                     'Certificate Uses a Classical Signature Algorithm',
@@ -416,7 +505,7 @@ def evaluate_cbom_builtin(cbom):
             key_type = str((cp.get('relatedCryptoMaterialProperties') or {}).get('type', ''))
             if key_type not in ('public-key', 'private-key'):
                 continue
-            if has_any(text, PQC_MARKERS):
+            if algorithm_is_pqc(text):
                 findings.append(_cbom_finding(
                     'pqc_cbom_key_material',
                     'Key Material Is Post-Quantum',
@@ -428,7 +517,7 @@ def evaluate_cbom_builtin(cbom):
                     {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_key_material'},
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
-            elif has_any(text, CLASSICAL_SIGNATURE_MARKERS):
+            elif has_bounded_marker(text, CLASSICAL_SIGNATURE_MARKERS):
                 findings.append(_cbom_finding(
                     'pqc_cbom_key_material',
                     'Key Material Uses Classical Cryptography',
@@ -480,7 +569,64 @@ def evaluate_cbom_builtin(cbom):
             {'role': '', 'automation': 'none', 'disruption': 'low'},
         ))
 
+    policy_finding = _crypto_policy_finding(cbom)
+    if policy_finding is not None:
+        findings.append(policy_finding)
+
     return findings
+
+
+def _bom_property(cbom, name):
+    """Return one top-level BOM property value, or None when it is absent."""
+    for prop in cbom.get('properties') or []:
+        if isinstance(prop, dict) and prop.get('name') == name:
+            return prop.get('value')
+    return None
+
+
+def _crypto_policy_finding(cbom):
+    """Score rhel:crypto-policy:profile when the CBOM carries that property."""
+    profile = _bom_property(cbom, 'rhel:crypto-policy:profile')
+    if profile is None or str(profile).strip() == '':
+        return None
+    os_release = {}
+    identity = _bom_property(cbom, 'rhel:os-release:id')
+    version_id = _bom_property(cbom, 'rhel:os-release:version-id')
+    id_like = _bom_property(cbom, 'rhel:os-release:id-like')
+    if identity:
+        os_release['id'] = str(identity)
+        os_release['present'] = True
+    if version_id:
+        os_release['version_id'] = str(version_id)
+    if id_like:
+        os_release['id_like'] = str(id_like)
+    ready = crypto_policy_ready(str(profile), os_release)
+    host_ref = (cbom.get('metadata') or {}).get('component', {}).get('name', '')
+    if ready:
+        return _cbom_finding(
+            'pqc_cbom_crypto_policy',
+            'Crypto-Policy Enables Post-Quantum Algorithms',
+            'pass', 'low', 'System Configuration', host_ref,
+            'The active crypto-policy must enable post-quantum algorithms.',
+            'Run: update-crypto-policies --show',
+            'No action required.',
+            {'asset': str(profile), 'asset_ref': host_ref,
+             'scanner_rule_id': 'pqc_cbom_crypto_policy'},
+            {'role': '', 'automation': 'none', 'disruption': 'low'},
+        )
+    return _cbom_finding(
+        'pqc_cbom_crypto_policy',
+        'Crypto-Policy Does Not Enable Post-Quantum Algorithms',
+        'fail', 'low', 'System Configuration', host_ref,
+        'The active crypto-policy must enable post-quantum algorithms. '
+        'Append the first installed module among PQC, PQ, and TEST-PQ.',
+        'Run: update-crypto-policies --show',
+        'Append PQC, PQ, or TEST-PQ to the active policy. '
+        'pqc.ansible.remediate_crypto_policy selects the module that is installed.',
+        {'asset': str(profile), 'asset_ref': host_ref,
+         'scanner_rule_id': 'pqc_cbom_crypto_policy'},
+        {'role': 'remediate_crypto_policy', 'automation': 'ansible', 'disruption': 'medium'},
+    )
 
 
 def build_plan(findings, remediation_map=None):

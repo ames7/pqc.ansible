@@ -65,6 +65,8 @@ asset_text(comp) := concat(" ", texts) if {
 			lower(object.get(comp, "name", "")),
 			lower(object.get(comp, "bom-ref", "")),
 			lower(object.get(cp, "type", "")),
+			lower(object.get(cp, "assetType", "")),
+			lower(object.get(object.get(cp, "protocolProperties", {}), "type", "")),
 			lower(object.get(cp, "oid", "")),
 			lower(object.get(ap, "parameterSetIdentifier", "")),
 			lower(object.get(ap, "algorithmFamily", "")),
@@ -73,11 +75,17 @@ asset_text(comp) := concat(" ", texts) if {
 			lower(object.get(rmp, "algorithmRef", "")),
 		],
 		array.concat(
-			[lower(x) |
-				some item in object.get(rmp, "relatedCryptoAssets", [])
-				is_string(item.ref)
-				x := item.ref
-			],
+			array.concat(
+				[lower(x) |
+					some item in object.get(rmp, "relatedCryptoAssets", [])
+					is_string(item.ref)
+					x := item.ref
+				],
+				[lower(suite.name) |
+					some suite in object.get(object.get(cp, "protocolProperties", {}), "cipherSuites", [])
+					is_string(suite.name)
+				],
+			),
 			[lower(v) |
 				some p in object.get(comp, "properties", [])
 				is_string(p.value)
@@ -92,14 +100,40 @@ has_any(text, markers) if {
 	contains(text, marker)
 }
 
-# ---------------------------------------------------------------- context
-
-ssh_context(comp) if {
-	has_any(asset_text(comp), {"ssh"})
+# A marker matches a whole token. "dh" does not match inside another word.
+has_bounded(text, markers) if {
+	some marker in markers
+	regex.match(sprintf(`(^|[^A-Za-z0-9])%s([^A-Za-z0-9]|$)`, [marker]), text)
 }
 
-nginx_context(comp) if {
-	has_any(asset_text(comp), {"nginx", "http"})
+# ---------------------------------------------------------------- context
+
+protocol_type(comp) := lower(object.get(object.get(object.get(comp, "cryptoProperties", {}), "protocolProperties", {}), "type", ""))
+
+property_value(comp, property_name) := value if {
+	some prop in object.get(comp, "properties", [])
+	prop.name == property_name
+	is_string(prop.value)
+	value := lower(prop.value)
+}
+
+service_name(comp) := "ssh" if {
+	protocol_type(comp) == "ssh"
+} else := "ssh" if {
+	property_value(comp, "pqc:service") == "ssh"
+} else := "nginx" if {
+	protocol_type(comp) == "nginx"
+} else := "nginx" if {
+	property_value(comp, "pqc:service") == "nginx"
+} else := "nginx" if {
+	some prop in object.get(comp, "properties", [])
+	is_string(prop.value)
+	lower(prop.value) == "nginx"
+} else := ""
+
+is_tls_protocol(comp) if {
+	object.get(object.get(comp, "cryptoProperties", {}), "assetType", "") == "protocol"
+	protocol_type(comp) == "tls"
 }
 
 # OpenSSL library component with a parseable major.minor.patch version.
@@ -114,36 +148,36 @@ openssl_version_parts(comp) := parts if {
 
 # Where a listener/protocol condition gets corrected.
 listener_role(comp) := "remediate_sshd" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "remediate_nginx_tls" if {
-	nginx_context(comp)
+	service_name(comp) == "nginx"
 } else := "configure_tls13"
 
 listener_automation(comp) := "ansible" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "ansible" if {
-	nginx_context(comp)
+	service_name(comp) == "nginx"
 } else := "manual"
 
 listener_disruption(comp) := "low" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "medium"
 
 # Where a key-exchange algorithm condition gets corrected.
 kex_role(comp) := "remediate_sshd" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "remediate_nginx_tls" if {
-	nginx_context(comp)
+	service_name(comp) == "nginx"
 } else := ""
 
 kex_automation(comp) := "ansible" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "ansible" if {
-	nginx_context(comp)
+	service_name(comp) == "nginx"
 } else := "manual"
 
 kex_disruption(comp) := "low" if {
-	ssh_context(comp)
+	service_name(comp) == "ssh"
 } else := "medium"
 
 # ---------------------------------------------------------------- OS detection
@@ -183,8 +217,7 @@ pqrpm_present if {
 findings contains finding if {
 	some comp in object.get(input, "components", [])
 	comp.cryptoProperties
-	object.get(comp.cryptoProperties, "assetType", "") == "protocol"
-	has_any(asset_text(comp), {"tls"})
+	is_tls_protocol(comp)
 	not has_any(asset_text(comp), pqc_markers)
 
 	finding := {
@@ -209,8 +242,7 @@ findings contains finding if {
 findings contains finding if {
 	some comp in object.get(input, "components", [])
 	comp.cryptoProperties
-	object.get(comp.cryptoProperties, "assetType", "") == "protocol"
-	has_any(asset_text(comp), {"tls"})
+	is_tls_protocol(comp)
 	has_any(asset_text(comp), pqc_markers)
 
 	finding := {
@@ -231,8 +263,7 @@ findings contains finding if {
 findings contains finding if {
 	some comp in object.get(input, "components", [])
 	comp.cryptoProperties
-	object.get(comp.cryptoProperties, "assetType", "") == "protocol"
-	has_any(asset_text(comp), {"tls"})
+	is_tls_protocol(comp)
 	versions := regex.find_all_string_submatch_n(`1\.[0-3]`, concat(" ", [
 		object.get(comp, "version", ""),
 		object.get(comp, "name", ""),
@@ -288,7 +319,7 @@ findings contains finding if {
 	object.get(comp.cryptoProperties, "assetType", "") == "algorithm"
 	object.get(comp.cryptoProperties.algorithmProperties, "primitive", "") in {"kem", "key-agree"}
 	not has_any(asset_text(comp), pqc_markers)
-	has_any(asset_text(comp), classical_kex_markers)
+	has_bounded(asset_text(comp), classical_kex_markers)
 
 	finding := {
 		"rule_id": "pqc_cbom_algorithm_kex",
@@ -362,9 +393,53 @@ findings contains finding if {
 findings contains finding if {
 	some comp in object.get(input, "components", [])
 	comp.cryptoProperties
+	object.get(comp.cryptoProperties, "assetType", "") == "protocol"
+	service_name(comp) == "ssh"
+	not has_any(asset_text(comp), pqc_markers)
+
+	finding := {
+		"rule_id": "pqc_cbom_ssh_kex",
+		"title": "SSH Protocol Offers No Post-Quantum Key Exchange",
+		"status": "fail",
+		"severity": "high",
+		"category": "SSH Configuration",
+		"asset_ref": object.get(comp, "bom-ref", object.get(comp, "name", "")),
+		"description": "SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.",
+		"check_text": "Run: sshd -T | grep kexalgorithms",
+		"fix_text": "Prepend a supported PQC KEX algorithm. pqc.ansible.remediate_sshd does this.",
+		"evidence": {"asset": object.get(comp, "name", "")},
+		"remediation": {"role": "remediate_sshd", "automation": "ansible", "disruption": "low"},
+	}
+}
+
+findings contains finding if {
+	some comp in object.get(input, "components", [])
+	comp.cryptoProperties
+	object.get(comp.cryptoProperties, "assetType", "") == "protocol"
+	service_name(comp) == "ssh"
+	has_any(asset_text(comp), pqc_markers)
+
+	finding := {
+		"rule_id": "pqc_cbom_ssh_kex",
+		"title": "SSH Protocol Offers a Post-Quantum Key Exchange",
+		"status": "pass",
+		"severity": "high",
+		"category": "SSH Configuration",
+		"asset_ref": object.get(comp, "bom-ref", object.get(comp, "name", "")),
+		"description": "SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.",
+		"check_text": "Run: sshd -T | grep kexalgorithms",
+		"fix_text": "No action required.",
+		"evidence": {"asset": object.get(comp, "name", "")},
+		"remediation": {"role": "", "automation": "none", "disruption": "low"},
+	}
+}
+
+findings contains finding if {
+	some comp in object.get(input, "components", [])
+	comp.cryptoProperties
 	object.get(comp.cryptoProperties, "assetType", "") == "certificate"
 	not has_any(asset_text(comp), pqc_markers)
-	has_any(asset_text(comp), classical_signature_markers)
+	has_bounded(asset_text(comp), classical_signature_markers)
 
 	finding := {
 		"rule_id": "pqc_cbom_certificate_signature",
@@ -412,7 +487,7 @@ findings contains finding if {
 	object.get(comp.cryptoProperties, "assetType", "") == "related-crypto-material"
 	object.get(comp.cryptoProperties.relatedCryptoMaterialProperties, "type", "") in {"public-key", "private-key"}
 	not has_any(asset_text(comp), pqc_markers)
-	has_any(asset_text(comp), classical_signature_markers)
+	has_bounded(asset_text(comp), classical_signature_markers)
 
 	finding := {
 		"rule_id": "pqc_cbom_key_material",
@@ -511,6 +586,116 @@ findings contains finding if {
 		"check_text": "Run: rpm --version",
 		"fix_text": "No action required.",
 		"evidence": {"os": "rhel-10", "pqrpm": true},
+		"remediation": {"role": "", "automation": "none", "disruption": "low"},
+	}
+}
+
+# ---------------------------------------------------------------- crypto-policy
+
+bom_property(name) := value if {
+	some prop in object.get(input, "properties", [])
+	prop.name == name
+	is_string(prop.value)
+	value := prop.value
+}
+
+policy_parts := [lower(trim_space(part)) |
+	some part in split(bom_property("rhel:crypto-policy:profile"), ":")
+	trim_space(part) != ""
+]
+
+policy_disables if {
+	some part in policy_parts
+	part in {"no-pq", "no-pqc", "nopqc"}
+}
+
+policy_enables if {
+	some part in policy_parts
+	part in {"pqc", "pq", "test-pq"}
+}
+
+os_tokens contains token if {
+	some prop in object.get(input, "properties", [])
+	prop.name in {"rhel:os-release:id", "rhel:os-release:id-like"}
+	is_string(prop.value)
+	some piece in split(lower(prop.value), " ")
+	token := trim(piece, "\"")
+	token != ""
+}
+
+native_platform if {
+	some token in os_tokens
+	token in {"rhel", "centos", "rocky", "almalinux", "ol", "redhat"}
+	parts := regex.find_all_string_submatch_n(`^([0-9]+)(?:\.([0-9]+))?`, trim(bom_property("rhel:os-release:version-id"), "\""), 1)
+	count(parts) == 1
+	major := to_number(parts[0][1])
+	minor := version_piece(parts[0], 2)
+	major > 10
+} else if {
+	some token in os_tokens
+	token in {"rhel", "centos", "rocky", "almalinux", "ol", "redhat"}
+	parts := regex.find_all_string_submatch_n(`^([0-9]+)(?:\.([0-9]+))?`, trim(bom_property("rhel:os-release:version-id"), "\""), 1)
+	count(parts) == 1
+	major := to_number(parts[0][1])
+	minor := version_piece(parts[0], 2)
+	major == 10
+	minor >= 1
+}
+
+version_piece(match, index) := to_number(match[index]) if {
+	count(match) > index
+	match[index] != ""
+} else := 0
+
+crypto_policy_is_ready if {
+	not policy_disables
+	policy_enables
+} else if {
+	not policy_disables
+	native_platform
+	count(policy_parts) > 0
+	policy_parts[0] in {"default", "legacy", "future", "fips"}
+}
+
+crypto_policy_present if {
+	is_string(bom_property("rhel:crypto-policy:profile"))
+	trim_space(bom_property("rhel:crypto-policy:profile")) != ""
+}
+
+findings contains finding if {
+	crypto_policy_present
+	not crypto_policy_is_ready
+
+	finding := {
+		"rule_id": "pqc_cbom_crypto_policy",
+		"title": "Crypto-Policy Does Not Enable Post-Quantum Algorithms",
+		"status": "fail",
+		"severity": "low",
+		"category": "System Configuration",
+		"asset_ref": object.get(object.get(input.metadata, "component", {}), "name", ""),
+		"description": "The active crypto-policy must enable post-quantum algorithms. Append the first installed module among PQC, PQ, and TEST-PQ.",
+		"check_text": "Run: update-crypto-policies --show",
+		"fix_text": "Append PQC, PQ, or TEST-PQ to the active policy. pqc.ansible.remediate_crypto_policy selects the module that is installed.",
+		"evidence": {"asset": bom_property("rhel:crypto-policy:profile")},
+		"remediation": {"role": "remediate_crypto_policy", "automation": "ansible", "disruption": "medium"},
+	}
+}
+
+findings contains finding if {
+	crypto_policy_present
+	crypto_policy_is_ready
+
+	finding := {
+		"rule_id": "pqc_cbom_crypto_policy",
+		"title": "Crypto-Policy Enables Post-Quantum Algorithms",
+		"status": "pass",
+		"severity": "low",
+		"category": "System Configuration",
+		"asset_ref": object.get(object.get(input.metadata, "component", {}), "name", ""),
+		"description": "The active crypto-policy must enable post-quantum algorithms.",
+		"check_text": "Run: update-crypto-policies --show",
+		"fix_text": "No action required.",
+		"evidence": {"asset": bom_property("rhel:crypto-policy:profile")},
 		"remediation": {"role": "", "automation": "none", "disruption": "low"},
 	}
 }

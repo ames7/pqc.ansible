@@ -58,15 +58,18 @@
     _out: "{{ item.stdout | default('') }}"
     _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
-    _kex: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _negotiated: "{{ _out | regex_search('Negotiated TLS1\\.3 group:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _temp_key: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
     _peer_sig: "{{ _out | regex_search('Peer signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _server_sig: "{{ _out | regex_search('Server signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _kex_risk: >-
-      {% set k = _kex | lower %}
-      {% if 'mlkem' in k or 'kyber' in k %}quantum_safe
-      {% elif 'x25519mlkem' in k or 'secp' in k and 'mlkem' in k %}hybrid_transitional
-      {% elif 'ecdh' in k or 'x25519' in k or 'x448' in k or 'dh' in k %}quantum_vulnerable
-      {% else %}unknown{% endif %}
+      {% set _pqc = '(?:ml-?kem|mlkem|kyber|sntrup|dilithium|'
+          ~ 'ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|'
+          ~ 'frodokem|mceliece|bike|hqc)' %}
+      {% if (_kex | lower) in ['unknown', 'none', ''] %}unknown
+      {% elif (_kex | lower) is search(_pqc) %}quantum_safe
+      {% else %}quantum_vulnerable{% endif %}
     _entry:
       port: "{{ item.item | int }}"
       protocol: "{{ _protocol }}"
@@ -111,7 +114,9 @@
     _out: "{{ item.stdout | default('') }}"
     _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
-    _kex: "{{ _out | regex_search('(?:Server Temp Key|Negotiated TLS1\\.3 group):\\s*(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _negotiated: "{{ _out | regex_search('Negotiated TLS1\\.3 group:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _temp_key: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
     _entry:
       port: "{{ item.item | int }}"
       handshake_ok: "{{ _protocol == 'TLSv1.3' }}"

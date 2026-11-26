@@ -91,8 +91,11 @@
         msg: |
           === Remediation check: {{ inventory_hostname }} ===
           Crypto policy: {{ _post_policy.stdout | default('') | trim }}
+          Crypto result: {{ pqc_remediation_crypto.state | default('not run') }} {{ pqc_remediation_crypto.target | default('') }}
           SSH KEX: {{ _post_kex }}
+          SSH result: {{ pqc_remediation_sshd.state | default('not run') }} {{ pqc_remediation_sshd.kex_first | default('') }}
           nginx -t: {{ 'passed' if _post_nginx.rc == 0 else 'not applicable or failed' }}
+          nginx result: {{ pqc_remediation_nginx.state | default('not run') }}
       vars:
         _kex_lines: >-
           {{
@@ -102,3 +105,40 @@
             | list
           }}
         _post_kex: "{{ _kex_lines[0] if _kex_lines | length > 0 else 'unavailable' }}"
+
+    - name: Fail when an applied crypto-policy is not in effect
+      ansible.builtin.assert:
+        that:
+          - (_post_policy.stdout | default('') | trim) == (pqc_remediation_crypto.target | default(''))
+        fail_msg: >-
+          update-crypto-policies --show returned
+          {{ _post_policy.stdout | default('') | trim }},
+          expected {{ pqc_remediation_crypto.target | default('') }}.
+      when: (pqc_remediation_crypto.state | default('')) == 'applied'
+
+    - name: Fail when an applied SSH KEX is not in effect
+      ansible.builtin.assert:
+        that:
+          - _post_kex | lower is match('^' ~ (_kex_first | regex_escape))
+        fail_msg: >-
+          sshd -T KEX {{ _post_kex }} does not start with {{ _kex_first }}.
+      vars:
+        _kex_lines: >-
+          {{
+            _post_sshd.stdout_lines | default([])
+            | select('match', '^kexalgorithms ')
+            | map('regex_replace', '^kexalgorithms ', '')
+            | list
+          }}
+        _post_kex: "{{ _kex_lines[0] if _kex_lines | length > 0 else '' }}"
+        _kex_first: "{{ pqc_remediation_sshd.kex_first | default('') | lower }}"
+      when: (pqc_remediation_sshd.state | default('')) == 'applied'
+
+    - name: Fail when a written nginx snippet does not pass nginx -t
+      ansible.builtin.assert:
+        that:
+          - _post_nginx.rc == 0
+        fail_msg: >-
+          nginx -t failed after the TLS snippet was written.
+          {{ _post_nginx.stderr | default('') }}
+      when: (pqc_remediation_nginx.state | default('')) == 'applied'

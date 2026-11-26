@@ -79,7 +79,10 @@ CBOM_1_6 = {
             'type': 'cryptographic-asset',
             'bom-ref': 'protocol/tls-1.2',
             'name': 'TLS 1.2',
-            'cryptoProperties': {'assetType': 'protocol'},
+            'cryptoProperties': {
+                'assetType': 'protocol',
+                'protocolProperties': {'type': 'tls'},
+            },
             'properties': [{'name': 'listener', 'value': 'nginx'}],
         },
         {
@@ -109,6 +112,7 @@ CBOM_1_7 = {
             'name': 'TLS 1.3',
             'cryptoProperties': {
                 'assetType': 'protocol',
+                'protocolProperties': {'type': 'tls'},
                 'relatedCryptoMaterialProperties': {
                     'relatedCryptoAssets': [{'ref': 'algorithm/x25519mlkem768'}],
                 },
@@ -262,3 +266,74 @@ def test_findings_carry_aap_impact_and_host():
         assert f['host'] == 'rhel-9.7-web'
         assert f['aap_impact'] in ('safe', 'caution')
         assert f['remediation']['automation'] in ('ansible', 'manual', 'none')
+
+
+def test_collection_ssh_cbom_maps_to_remediate_sshd():
+    cbom = {
+        'bomFormat': 'CycloneDX',
+        'specVersion': '1.6',
+        'metadata': {'component': {'name': 'web01.example.com'}},
+        'components': [
+            {
+                'type': 'cryptographic-asset',
+                'bom-ref': 'protocol/ssh',
+                'name': 'SSH service (sshd)',
+                'cryptoProperties': {
+                    'assetType': 'protocol',
+                    'protocolProperties': {'type': 'ssh'},
+                },
+                'properties': [
+                    {'name': 'pqc:algorithms', 'value': 'curve25519-sha256'},
+                    {'name': 'pqc:service', 'value': 'ssh'},
+                ],
+            },
+        ],
+    }
+    result = _run_module({'cbom': cbom, 'policy_engine': 'builtin'})
+    ssh = [f for f in result['findings'] if f['rule_id'] == 'pqc_cbom_ssh_kex']
+    assert ssh[0]['status'] == 'fail'
+    assert ssh[0]['remediation']['role'] == 'remediate_sshd'
+    plan = result['remediation_plan']
+    assert any(entry['role'] == 'remediate_sshd' and 'web01.example.com' in entry['hosts'] for entry in plan)
+
+
+def test_crypto_policy_default_ospp_maps_to_role():
+    cbom = {
+        'bomFormat': 'CycloneDX',
+        'specVersion': '1.6',
+        'metadata': {'component': {'name': 'web01'}},
+        'properties': [{'name': 'rhel:crypto-policy:profile', 'value': 'DEFAULT:OSPP'}],
+        'components': [],
+    }
+    result = _run_module({'cbom': cbom, 'policy_engine': 'builtin'})
+    policy = [f for f in result['findings'] if f['rule_id'] == 'pqc_cbom_crypto_policy']
+    assert len(policy) == 1
+    assert policy[0]['status'] == 'fail'
+    assert policy[0]['remediation']['role'] == 'remediate_crypto_policy'
+
+
+def test_absent_crypto_policy_property_adds_no_finding():
+    result = _run_module({'cbom': CBOM_1_6, 'policy_engine': 'builtin'})
+    assert not any(f['rule_id'] == 'pqc_cbom_crypto_policy' for f in result['findings'])
+
+
+def test_https_url_does_not_select_nginx():
+    cbom = {
+        'bomFormat': 'CycloneDX',
+        'specVersion': '1.6',
+        'metadata': {'component': {'name': 'web01'}},
+        'components': [
+            {
+                'type': 'cryptographic-asset',
+                'name': 'TLS 1.2',
+                'cryptoProperties': {
+                    'assetType': 'protocol',
+                    'protocolProperties': {'type': 'tls'},
+                },
+                'properties': [{'name': 'url', 'value': 'https://app.example.com'}],
+            },
+        ],
+    }
+    result = _run_module({'cbom': cbom, 'policy_engine': 'builtin'})
+    mlkem = [f for f in result['findings'] if f['rule_id'] == 'pqc_cbom_protocol_mlkem']
+    assert mlkem[0]['remediation']['role'] == 'configure_tls13'

@@ -231,6 +231,19 @@ class CbomBuilder:
     def _add_dependency(self, parent_ref, child_ref):
         self._dependencies.setdefault(parent_ref, set()).add(child_ref)
 
+    def _tag_service(self, ref, service):
+        """Stamp pqc:service on one component when it is not already set."""
+        if not service:
+            return
+        for comp in self._components:
+            if comp.get('bom-ref') != ref:
+                continue
+            props = comp.setdefault('properties', [])
+            if any(isinstance(prop, dict) and prop.get('name') == 'pqc:service' for prop in props):
+                return
+            props.append({'name': 'pqc:service', 'value': service})
+            return
+
     def _get_or_create_algorithm(self, algo_name, key_size=0):
         """Return bom-ref for an algorithm, creating the component if new."""
         cache_key = (algo_name.lower(), key_size)
@@ -391,7 +404,7 @@ class CbomBuilder:
         self._add_dependency(key_ref, algo_ref)
         self._add_dependency(self._host_ref, key_ref)
 
-    def add_tls_service(self, svc_data):
+    def add_tls_service(self, svc_data, service):
         """Add a TLS service protocol and its algorithms."""
         port = svc_data.get('port', 0)
         protocol_version = svc_data.get('protocol', 'unknown')
@@ -436,10 +449,16 @@ class CbomBuilder:
                     'cipherSuites': [cipher_suite],
                 },
             },
+            'properties': [{
+                'name': 'pqc:key-exchange',
+                'value': str(kex or ''),
+            }],
         }
         self._components.append(proto_component)
+        self._tag_service(proto_ref, service)
         for ref in suite_algo_refs:
             self._add_dependency(proto_ref, ref)
+            self._tag_service(ref, service)
         self._add_dependency(self._host_ref, proto_ref)
 
     def add_sshd_protocol(self, crypto_lines):
@@ -480,10 +499,16 @@ class CbomBuilder:
                     'cryptoRefArray': list(dict.fromkeys(algo_refs)),
                 },
             },
+            'properties': [{
+                'name': 'pqc:algorithms',
+                'value': ','.join(name.strip() for name in kex_algos if name.strip()),
+            }],
         }
         self._components.append(proto_component)
+        self._tag_service(proto_ref, 'ssh')
         for ref in algo_refs:
             self._add_dependency(proto_ref, ref)
+            self._tag_service(ref, 'ssh')
         self._add_dependency(self._host_ref, proto_ref)
 
     def add_openssl_library(self, report):
@@ -540,7 +565,7 @@ class CbomBuilder:
                     {
                         'type': 'application',
                         'name': 'pqc.ansible',
-                        'version': '0.3.0',
+                        'version': '1.0.0',
                     },
                 ],
             },
@@ -619,8 +644,9 @@ def transform_report(report):
     for key in report.get('ssh_host_keys', []):
         builder.add_ssh_host_key(key)
 
+    tls_service = 'nginx' if report.get('nginx_present') else ''
     for svc in report.get('tls_services', []):
-        builder.add_tls_service(svc)
+        builder.add_tls_service(svc, tls_service)
 
     sshd_lines = report.get('sshd_crypto_lines', [])
     if sshd_lines:
@@ -650,6 +676,22 @@ def transform_report(report):
                 'name': 'rhel:crypto-policy:local-overrides',
                 'value': ','.join(str(o) for o in pd['local_overrides']),
             })
+
+    os_release = report.get('os_release') or {}
+    if isinstance(os_release, dict) and os_release.get('id'):
+        bom.setdefault('properties', [])
+        bom['properties'].append({
+            'name': 'rhel:os-release:id',
+            'value': str(os_release.get('id', '')),
+        })
+        bom['properties'].append({
+            'name': 'rhel:os-release:version-id',
+            'value': str(os_release.get('version_id', '')),
+        })
+        bom['properties'].append({
+            'name': 'rhel:os-release:id-like',
+            'value': str(os_release.get('id_like', '')),
+        })
 
     return bom
 

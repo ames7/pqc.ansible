@@ -25,47 +25,56 @@
   changed_when: false
   failed_when: false
 
-- name: Check PQC subpolicy modules are installed
+- name: Read /etc/os-release
+  ansible.builtin.slurp:
+    src: /etc/os-release
+  register: _os_release_slurp
+  failed_when: false
+
+- name: Parse /etc/os-release
+  ansible.builtin.set_fact:
+    _crypto_os_release: "{{ _parsed }}"
+  vars:
+    _text: "{{ _os_release_slurp.content | default('') | b64decode }}"
+    _id_raw: "{{ _text | regex_search('(?m)^ID=(.*)$', '\\1') | default([''], true) | first }}"
+    _like_raw: "{{ _text | regex_search('(?m)^ID_LIKE=(.*)$', '\\1') | default([''], true) | first }}"
+    _version_raw: "{{ _text | regex_search('(?m)^VERSION_ID=(.*)$', '\\1') | default([''], true) | first }}"
+    _parsed:
+      present: "{{ _os_release_slurp.content is defined and not (_os_release_slurp.failed | default(false)) }}"
+      id: "{{ _id_raw | trim | regex_replace('^\"|\"$', '') }}"
+      id_like: "{{ _like_raw | trim | regex_replace('^\"|\"$', '') }}"
+      version_id: "{{ _version_raw | trim | regex_replace('^\"|\"$', '') }}"
+
+- name: Check which PQC crypto-policy modules are installed
   ansible.builtin.stat:
     path: "/usr/share/crypto-policies/policies/modules/{{ item }}.pmod"
-  loop: "{{ remediate_crypto_policy_subpolicies }}"
-  register: _pqc_subpolicy_modules
+  loop:
+    - PQC
+    - PQ
+    - TEST-PQ
+  register: _pqc_module_stats
+
+- name: Select the crypto-policy this host can apply
+  pqc.ansible.select_crypto_policy:
+    profile: "{{ _current_crypto_policy.stdout | trim }}"
+    os_release: "{{ _crypto_os_release }}"
+    available_modules: "{{ _pqc_module_stats.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+    fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
+  register: _policy_choice
 
 - name: Assess PQC readiness
   ansible.builtin.set_fact:
-    _crypto_policy_skip_reason: "{{ _skip_reason | trim }}"
-    _target_policy: "{{ _target | trim }}"
+    _crypto_policy_skip_reason: "{{ _policy_choice.skip_reason }}"
+    _target_policy: "{{ _policy_choice.target }}"
+    _crypto_policy_action: "{{ _policy_choice.action }}"
     _crypto_assessment:
-      current_policy: "{{ _current }}"
-      fips_enabled: "{{ _fips }}"
+      current_policy: "{{ _current_crypto_policy.stdout | trim }}"
+      fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
       openssl_version: "{{ _openssl_version.stdout | trim }}"
       mlkem_available: "{{ (_openssl_tls_groups.stdout | default('')) is regex('(?i)mlkem|sntrup|kyber') }}"
-      policy_needs_update: "{{ (_skip_reason | length == 0) and (_current != _target) }}"
-      target_policy: "{{ _target }}"
-  vars:
-    _current: "{{ _current_crypto_policy.stdout | trim }}"
-    _fips: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
-    _base: >-
-      {{
-        (_current.split(':') | first)
-        if (remediate_crypto_policy_subpolicy_only | bool or remediate_crypto_policy_base | length == 0)
-        else remediate_crypto_policy_base
-      }}
-    _target: >-
-      {{
-        _base
-        ~ ((':' ~ (remediate_crypto_policy_subpolicies | join(':')))
-           if remediate_crypto_policy_subpolicies | length > 0 else '')
-      }}
-    _missing_modules: "{{ _pqc_subpolicy_modules.results | rejectattr('stat.exists') | list }}"
-    _skip_reason: >-
-      {{
-        'FIPS mode is enabled; the PQC subpolicy was not applied'
-        if (_fips | bool)
-        else 'PQC subpolicy module is not installed on this host'
-        if (_missing_modules | length > 0)
-        else ''
-      }}
+      policy_needs_update: "{{ _policy_choice.action == 'apply' and (_current_crypto_policy.stdout | trim) != _policy_choice.target }}"
+      target_policy: "{{ _policy_choice.target }}"
+      module: "{{ _policy_choice.module }}"
 
 - name: Display assessment
   ansible.builtin.debug:
@@ -73,6 +82,7 @@
       === Crypto Policy Assessment: {{ inventory_hostname }} ===
       Current policy: {{ _crypto_assessment.current_policy }}
       Target policy: {{ _crypto_assessment.target_policy }}
+      Selected module: {{ _crypto_assessment.module }}
       FIPS enabled: {{ _crypto_assessment.fips_enabled }}
       OpenSSL: {{ _crypto_assessment.openssl_version }}
       ML-KEM available: {{ _crypto_assessment.mlkem_available }}

@@ -58,10 +58,9 @@
   vars:
     _pub_algo: "{{ item.PublicKeyAlgorithm | default('unknown') }}"
     _risk: >-
-      {% set a = _pub_algo | lower %}
-      {% if a in ['ml-dsa', 'mldsa', 'dilithium', 'sphincs', 'slh-dsa', 'slhdsa'] %}quantum_safe
-      {% elif a in ['rsa', 'dsa', 'ecdsa', 'ecdsa_p256', 'ecdsa_p384', 'ecdsa_p521', 'id-ecpublickey'] %}quantum_vulnerable
-      {% else %}unknown{% endif %}
+      {% set blob = (_pub_algo ~ ' ' ~ (item.SignatureAlgorithm | default(''))) | lower %}
+      {% if blob is search('(?:ml-?kem|mlkem|kyber|sntrup|dilithium|ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|frodokem|mceliece|bike|hqc)') %}quantum_safe
+      {% else %}quantum_vulnerable{% endif %}
     _entry:
       path: "Cert:\\LocalMachine\\My\\{{ item.Thumbprint | default('unknown') }}"
       subject: "{{ item.Subject | default('unknown') }}"

@@ -32,7 +32,9 @@
   when: _nginx_tls_skipped | bool
 
 - name: Install nginx TLS snippet
-  when: not (_nginx_tls_skipped | bool)
+  when:
+    - not (_nginx_tls_skipped | bool)
+    - not (remediate_nginx_dry_run | bool)
   block:
     - name: Deploy PQC TLS configuration snippet for nginx
       ansible.builtin.copy:

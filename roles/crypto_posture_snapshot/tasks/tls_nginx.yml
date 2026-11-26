@@ -124,7 +124,8 @@
       not_after: "{{ cert_result.not_after | default('') }}"
       not_before: "{{ cert_result.not_before | default('') }}"
       signature_algorithm: "{{ cert_result.signature_algorithm | default('') }}"
-      public_key_type: "{{ cert_result.public_key_type | default('') }}"
+      public_key: "{{ cert_result.public_key | default('') }}"
+      public_key_algorithm: "{{ cert_result.public_key | default('') }}"
       public_key_size: >-
         {{
           cert_result.public_key_data.size | default(none)

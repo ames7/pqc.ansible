@@ -19,10 +19,6 @@
 
   roles:
     - role: pqc.ansible.remediate_crypto_policy
-      vars:
-        remediate_crypto_policy_base: FUTURE
-        remediate_crypto_policy_subpolicies:
-          - PQC
 
     - role: pqc.ansible.remediate_sshd
       vars:

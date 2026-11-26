@@ -203,6 +203,22 @@ def evaluate_openssl(report):
     return findings
 
 
+def _bits(value):
+    """Return an integer bit length, or 0 when the value is not numeric."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _text_is_pqc(value):
+    """Return True when a raw algorithm string names a PQC algorithm."""
+    text = str(value or '').strip()
+    if not text or text.lower() in ('unknown', 'none'):
+        return False
+    return algorithm_is_pqc(text)
+
+
 def evaluate_certificates(report):
     """Evaluate system certificates for PQC readiness."""
     findings = []
@@ -214,17 +230,16 @@ def evaluate_certificates(report):
     for cert in certs:
         cert_path = cert.get('path', 'unknown')
         pub_algo = cert.get('public_key_algorithm', 'unknown')
-        pub_size = cert.get('public_key_size', 0)
+        pub_size = _bits(cert.get('public_key_size', 0))
         sig_algo = cert.get('signature_algorithm', 'unknown')
-        risk = cert.get('risk', 'unknown')
         subject = cert.get('subject', 'unknown')
         expires = cert.get('expires', 'unknown')
 
-        is_safe = (risk == 'quantum_safe')
+        is_safe = _text_is_pqc(pub_algo) or _text_is_pqc(sig_algo)
         rule_hash = short_hash(cert_path)
 
         severity = 'medium'
-        if not is_safe and int(pub_size) < 2048:
+        if not is_safe and pub_size < 2048:
             severity = 'high'
 
         findings.append({
@@ -242,7 +257,7 @@ def evaluate_certificates(report):
             'evidence': {
                 'actual_value': f'{pub_algo} {pub_size}-bit, {sig_algo}',
                 'expected_value': 'ML-DSA or hybrid PQC signature algorithm',
-                'message': f'Subject: {subject}, Expires: {expires}, Risk: {risk}',
+                'message': f'Subject: {subject}, Expires: {expires}, Public key: {pub_algo}, Signature: {sig_algo}',
                 'scanner_rule_id': f'pqc_cert_{rule_hash}',
             },
             'remediation': {
@@ -265,12 +280,17 @@ def evaluate_nginx_certificates(report):
 
     for cert in nginx_certs:
         cert_path = cert.get('path', 'unknown')
-        pub_type = cert.get('public_key_type', 'unknown')
+        pub_type = (
+            cert.get('public_key')
+            or cert.get('public_key_algorithm')
+            or cert.get('public_key_type')
+            or 'unknown'
+        )
         pub_size = cert.get('public_key_size', '0')
         sig_algo = cert.get('signature_algorithm', 'unknown')
         rule_hash = short_hash(cert_path)
 
-        is_safe = algorithm_is_pqc(pub_type) or algorithm_is_pqc(sig_algo)
+        is_safe = _text_is_pqc(pub_type) or _text_is_pqc(sig_algo)
 
         findings.append({
             'rule_id': f'pqc_nginx_cert_{rule_hash}',
@@ -311,10 +331,9 @@ def evaluate_ssh_host_keys(report):
     for key in keys:
         algo = key.get('algorithm', 'unknown')
         bits = key.get('bits', 0)
-        risk = key.get('risk', 'unknown')
         key_path = key.get('path', 'unknown')
 
-        is_safe = (risk == 'quantum_safe')
+        is_safe = _text_is_pqc(algo)
 
         findings.append({
             'rule_id': f'pqc_ssh_hostkey_{algo.lower()}',
@@ -331,7 +350,7 @@ def evaluate_ssh_host_keys(report):
             'evidence': {
                 'actual_value': f'{algo} ({bits}-bit)',
                 'expected_value': 'ML-DSA or PQC-hybrid host key',
-                'message': f'Key at {key_path}: {risk}',
+                'message': f'Key at {key_path}: {algo}',
                 'scanner_rule_id': f'pqc_ssh_hostkey_{algo.lower()}',
             },
             'remediation': {
@@ -358,9 +377,8 @@ def evaluate_tls_services(report):
         protocol = svc.get('protocol', 'unknown')
         cipher = svc.get('cipher', 'unknown')
         kex = svc.get('key_exchange', 'unknown')
-        kex_risk = svc.get('key_exchange_risk', 'unknown')
 
-        is_safe = kex_risk in ('quantum_safe', 'hybrid_transitional')
+        is_safe = _text_is_pqc(kex)
 
         findings.append({
             'rule_id': f'pqc_tls_service_port_{port}',
@@ -378,7 +396,7 @@ def evaluate_tls_services(report):
                 'It does not reissue certificates.'
             ),
             'evidence': {
-                'actual_value': f'{kex} ({kex_risk})',
+                'actual_value': f'{kex}',
                 'expected_value': 'ML-KEM hybrid or PQC key exchange',
                 'message': f'Protocol: {protocol}, Cipher: {cipher}, KEX: {kex}',
                 'scanner_rule_id': f'pqc_tls_service_port_{port}',
@@ -467,8 +485,10 @@ def evaluate_crypto_policy(report):
         ),
         'check_text': 'Run: update-crypto-policies --show',
         'fix_text': (
-            'On RHEL 10.1 and later, use DEFAULT, LEGACY, FUTURE, or FIPS and remove NO-PQ. '
-            'On RHEL 9.7 and RHEL 10.0, set DEFAULT:TEST-PQ or DEFAULT:PQ.'
+            'Append the first installed crypto-policy module in the order '
+            'PQC, PQ, TEST-PQ. Keep the other subpolicies. '
+            'Remove NO-PQ. On RHEL 10.1 and later, DEFAULT, LEGACY, FUTURE, '
+            'and FIPS already enable PQC.'
         ),
         'evidence': {
             'actual_value': f'Profile: {profile}, FIPS: {fips_enabled}, platform: {release_class}',
@@ -977,6 +997,186 @@ def evaluate_rpm_supply_chain(report):
     ]
 
 
+_LINUX_ONLY_ON_WINDOWS = (
+    ('pqc_openssl_mlkem_support', 'OpenSSL ML-KEM Key Exchange Support', 'Cryptographic Libraries'),
+    ('pqc_openssl_version', 'OpenSSL Version Supports PQC Algorithms', 'Cryptographic Libraries'),
+    ('pqc_openssl_kem768', 'OpenSSL Lists ML-KEM-768', 'Cryptographic Libraries'),
+    ('pqc_openssl_providers', 'OpenSSL Providers Are Loaded', 'Cryptographic Libraries'),
+    ('pqc_crypto_policy_profile', 'System Crypto-Policy Supports PQC', 'System Configuration'),
+    ('pqc_rpm_multisig_plugin', 'RPM Multi-Signature Plugin Is Installed', 'Supply Chain'),
+    ('pqc_rpm_v6_signatures', 'Package Manager Can Verify RPMv6 Signatures', 'Supply Chain'),
+)
+
+
+def evaluate_linux_checks_not_applicable():
+    """Mark Linux-only checks not_applicable on a Windows report."""
+    findings = []
+    for rule_id, title, category in _LINUX_ONLY_ON_WINDOWS:
+        findings.append(make_finding(
+            rule_id,
+            title,
+            'not_applicable',
+            'low',
+            category,
+            'This check reads Linux OpenSSL, crypto-policy, or RPM facts.',
+            'Not collected on Windows.',
+            'No action required on Windows.',
+            'not_applicable',
+            'not_applicable',
+            'The host platform is Windows.',
+            '',
+            False,
+            'low',
+        ))
+    return findings
+
+
+def evaluate_windows_tls_groups(report):
+    """Score Schannel supported groups with the shared PQC classifier."""
+    groups = report.get('windows_tls_groups') or []
+    if isinstance(groups, str):
+        groups = [groups]
+    names = [str(item).strip() for item in groups if str(item).strip()]
+    is_safe = any(_text_is_pqc(name) for name in names)
+    shown = ', '.join(names) if names else '(no TLS groups collected)'
+    return [make_finding(
+        'pqc_windows_tls_groups',
+        'Schannel TLS Groups Include a Post-Quantum Algorithm',
+        'pass' if is_safe else 'fail',
+        'high',
+        'TLS Services',
+        'Schannel must enable a post-quantum TLS group.',
+        'Run: Get-TlsEccCurve',
+        'Enable an ML-KEM group in Schannel when Windows provides one.',
+        shown,
+        'A group name that algorithm_is_pqc accepts',
+        'Scored from the raw group names.',
+        '',
+        False,
+        'medium',
+    )]
+
+
+def evaluate_windows_certificates(report):
+    """Score Windows certificate public-key and signature names."""
+    findings = []
+    certs = report.get('windows_certificates') or []
+    for cert in certs:
+        if not isinstance(cert, dict):
+            continue
+        pub_algo = cert.get('public_key_algorithm', 'unknown')
+        sig_algo = cert.get('signature_algorithm', 'unknown')
+        subject = cert.get('subject', 'unknown')
+        is_safe = _text_is_pqc(pub_algo) or _text_is_pqc(sig_algo)
+        rule_hash = short_hash(cert.get('path', subject))
+        findings.append(make_finding(
+            f'pqc_windows_cert_{rule_hash}',
+            'Windows Certificate Uses a Post-Quantum Algorithm',
+            'pass' if is_safe else 'fail',
+            'medium',
+            'Certificates',
+            'A Windows certificate passes when its public key or signature names a PQC algorithm.',
+            'Inspect the certificate store entry.',
+            'Re-issue the certificate with an ML-DSA or SLH-DSA key when the platform can.',
+            f'Public key: {pub_algo}, Signature: {sig_algo}',
+            'ML-DSA, SLH-DSA, or another algorithm_is_pqc match',
+            f'Subject: {subject}',
+            '',
+            False,
+            'medium',
+        ))
+    return findings
+
+
+def evaluate_windows_openssh(report):
+    """Score ssh -Q kex on Windows. There is no version cutoff."""
+    openssh = report.get('windows_openssh') or {}
+    if not isinstance(openssh, dict) or not openssh:
+        return [make_finding(
+            'pqc_windows_openssh_kex',
+            'Windows OpenSSH Advertises a Post-Quantum Key Exchange',
+            'not_checked',
+            'medium',
+            'SSH Configuration',
+            'Windows OpenSSH must advertise a post-quantum key exchange.',
+            'Run: ssh -Q kex',
+            'Install OpenSSH and use a build that advertises an ML-KEM hybrid.',
+            '(OpenSSH facts were not collected)',
+            'mlkem768x25519-sha256 or another algorithm_is_pqc match',
+            'windows_openssh was absent from the crypto report.',
+            '',
+            False,
+            'low',
+        )]
+    if not fact_is_true(openssh.get('installed')):
+        return [make_finding(
+            'pqc_windows_openssh_kex',
+            'Windows OpenSSH Advertises a Post-Quantum Key Exchange',
+            'not_applicable',
+            'medium',
+            'SSH Configuration',
+            'Windows OpenSSH must advertise a post-quantum key exchange.',
+            'Run: ssh -Q kex',
+            'No action required when OpenSSH is not installed.',
+            'OpenSSH is not installed',
+            'not_applicable',
+            'The OpenSSH client is not present, so ssh -Q kex was not run.',
+            '',
+            False,
+            'low',
+        )]
+    algorithms = openssh.get('kex_algorithms') or []
+    if isinstance(algorithms, str):
+        algorithms = [algorithms]
+    names = [str(item).strip() for item in algorithms if str(item).strip()]
+    is_safe = any(_text_is_pqc(name) for name in names)
+    shown = ', '.join(names) if names else '(ssh -Q kex returned no algorithms)'
+    return [make_finding(
+        'pqc_windows_openssh_kex',
+        'Windows OpenSSH Advertises a Post-Quantum Key Exchange',
+        'pass' if is_safe else 'fail',
+        'high',
+        'SSH Configuration',
+        'Windows OpenSSH must advertise a post-quantum key exchange.',
+        'Run: ssh -Q kex',
+        'Use an OpenSSH build that advertises mlkem768x25519-sha256 or another PQC KEX.',
+        shown,
+        'A KEX name that algorithm_is_pqc accepts',
+        'Scored from ssh -Q kex. No version number is used.',
+        '',
+        False,
+        'low',
+    )]
+
+
+def _collect_findings(report):
+    """Run the evaluators that apply to this report's platform."""
+    if str(report.get('platform', '')).strip().lower() == 'windows':
+        findings = []
+        findings.extend(evaluate_linux_checks_not_applicable())
+        findings.extend(evaluate_windows_tls_groups(report))
+        findings.extend(evaluate_windows_certificates(report))
+        findings.extend(evaluate_windows_openssh(report))
+        return findings
+    findings = []
+    findings.extend(evaluate_os_release(report))
+    findings.extend(evaluate_openssl(report))
+    findings.extend(evaluate_openssl_kem(report))
+    findings.extend(evaluate_openssl_providers(report))
+    findings.extend(evaluate_certificates(report))
+    findings.extend(evaluate_nginx_certificates(report))
+    findings.extend(evaluate_ssh_host_keys(report))
+    findings.extend(evaluate_tls_services(report))
+    findings.extend(evaluate_web_tls13(report))
+    findings.extend(evaluate_tls13_handshake(report))
+    findings.extend(evaluate_sshd_config(report))
+    findings.extend(evaluate_sshd_kex_priority(report))
+    findings.extend(evaluate_sshd_hostkey_algorithms(report))
+    findings.extend(evaluate_crypto_policy(report))
+    findings.extend(evaluate_rpm_supply_chain(report))
+    return findings
+
+
 def main():
     module = AnsibleModule(
         argument_spec=dict(
@@ -1005,22 +1205,7 @@ def main():
     host = report.get('host', 'unknown')
     collected_at = report.get('collected_at', '')
 
-    findings = []
-    findings.extend(evaluate_os_release(report))
-    findings.extend(evaluate_openssl(report))
-    findings.extend(evaluate_openssl_kem(report))
-    findings.extend(evaluate_openssl_providers(report))
-    findings.extend(evaluate_certificates(report))
-    findings.extend(evaluate_nginx_certificates(report))
-    findings.extend(evaluate_ssh_host_keys(report))
-    findings.extend(evaluate_tls_services(report))
-    findings.extend(evaluate_web_tls13(report))
-    findings.extend(evaluate_tls13_handshake(report))
-    findings.extend(evaluate_sshd_config(report))
-    findings.extend(evaluate_sshd_kex_priority(report))
-    findings.extend(evaluate_sshd_hostkey_algorithms(report))
-    findings.extend(evaluate_crypto_policy(report))
-    findings.extend(evaluate_rpm_supply_chain(report))
+    findings = _collect_findings(report)
 
     for f in findings:
         f['host'] = host

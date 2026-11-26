@@ -46,10 +46,9 @@
     _pub_algo: "{{ _out | regex_search('Public Key Algorithm: (.+)', '\\1') | default(['unknown'], true) | first | trim }}"
     _pub_size: "{{ _out | regex_search('Public-Key: \\((\\d+) bit\\)', '\\1') | default(['0'], true) | first | trim }}"
     _risk: >-
-      {% set a = _pub_algo | lower %}
-      {% if a in ['dilithium', 'ml-dsa', 'mldsa', 'sphincs', 'slh-dsa', 'slhdsa'] %}quantum_safe
-      {% elif a in ['rsaencryption', 'id-ecpublickey', 'dsaencryption', 'ed25519', 'ed448'] %}quantum_vulnerable
-      {% else %}unknown{% endif %}
+      {% set blob = (_pub_algo ~ ' ' ~ _sig_algo) | lower %}
+      {% if blob is search('(?:ml-?kem|mlkem|kyber|sntrup|dilithium|ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|frodokem|mceliece|bike|hqc)') %}quantum_safe
+      {% else %}quantum_vulnerable{% endif %}
     _entry:
       path: "{{ item.item.path }}"
       subject: "{{ _subject }}"

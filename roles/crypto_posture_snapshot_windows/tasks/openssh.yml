@@ -40,10 +40,22 @@
       ("Installed" in (_pqc_windows_openssh_capability.stdout | default('')))
       or (_pqc_windows_openssh_service_state | default('') | length > 0)
 
+- name: List OpenSSH key exchange algorithms
+  ansible.windows.win_shell: "cmd /c 'ssh -Q kex'"
+  register: _pqc_windows_openssh_kex_cmd
+  changed_when: false
+  failed_when: false
+  when:
+    - pqc_collect_windows_openssh | bool
+    - >-
+      ("Installed" in (_pqc_windows_openssh_capability.stdout | default('')))
+      or (_pqc_windows_openssh_service_state | default('') | length > 0)
+
 - name: Record OpenSSH-for-Windows facts
   ansible.builtin.set_fact:
     pqc_windows_openssh:
       installed: "{{ ('Installed' in (_pqc_windows_openssh_capability.stdout | default(''))) or (_pqc_windows_openssh_service_state | length > 0) }}"
       service_status: "{{ _pqc_windows_openssh_service_state | default('not_installed', true) }}"
       version: "{{ (_pqc_windows_openssh_version_cmd.stdout | default('')) | trim }}"
+      kex_algorithms: "{{ _pqc_windows_openssh_kex_cmd.stdout_lines | default([]) | map('trim') | reject('equalto', '') | list }}"
   when: pqc_collect_windows_openssh | bool

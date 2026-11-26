@@ -610,3 +610,145 @@ class TestPqcScoringRules:
         assert tls[0]['remediation']['role'] == 'remediate_nginx_tls'
         assert 'does not reissue' in tls[0]['fix_text'].lower()
 
+
+class TestRawAlgorithmScoring:
+    """Score the strings discovery stores, not a precomputed risk label."""
+
+    def test_ml_dsa_65_certificate_passes(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['system_certificates'] = [{
+            'path': '/etc/pki/tls/certs/server.pem',
+            'subject': 'CN=pqc',
+            'issuer': 'CN=CA',
+            'expires': 'Dec 2027',
+            'signature_algorithm': 'ML-DSA-65',
+            'public_key_algorithm': 'ML-DSA-65',
+            'public_key_size': 0,
+            'risk': 'unknown',
+        }]
+        result = _run_module(report)
+        certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_cert_')]
+        assert certs[0]['status'] == 'pass'
+
+    def test_negotiated_mlkem_group_passes(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['tls_services'] = [{
+            'port': 443,
+            'protocol': 'TLSv1.3',
+            'cipher': 'TLS_AES_256_GCM_SHA384',
+            'key_exchange': 'X25519MLKEM768',
+            'key_exchange_risk': 'unknown',
+        }]
+        result = _run_module(report)
+        tls = [f for f in result['findings'] if f['rule_id'].startswith('pqc_tls_service_port_')]
+        assert tls[0]['status'] == 'pass'
+
+    def test_unknown_key_exchange_fails(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['tls_services'] = [{
+            'port': 443,
+            'protocol': 'TLSv1.3',
+            'cipher': 'TLS_AES_256_GCM_SHA384',
+            'key_exchange': 'unknown',
+        }]
+        result = _run_module(report)
+        tls = [f for f in result['findings'] if f['rule_id'].startswith('pqc_tls_service_port_')]
+        assert tls[0]['status'] == 'fail'
+
+    def test_nginx_certificate_uses_public_key_field(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['nginx_certificates'] = [{
+            'path': '/etc/nginx/server.pem',
+            'public_key': 'ML-DSA-65',
+            'signature_algorithm': 'ML-DSA-65',
+        }]
+        result = _run_module(report)
+        certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_nginx_cert_')]
+        assert certs[0]['status'] == 'pass'
+
+
+class TestWindowsScoring:
+    """Windows reports skip Linux OpenSSL, crypto-policy, and RPM checks."""
+
+    def _windows_report(self):
+        return {
+            'host': 'win01',
+            'collected_at': '2026-06-01T12:00:00Z',
+            'platform': 'windows',
+            'windows_tls_groups': ['curve25519', 'mlkem768'],
+            'windows_certificates': [{
+                'path': 'Cert:\\LocalMachine\\My\\abc',
+                'subject': 'CN=win01',
+                'public_key_algorithm': 'RSA',
+                'signature_algorithm': 'sha256RSA',
+            }],
+            'windows_openssh': {
+                'installed': True,
+                'kex_algorithms': ['curve25519-sha256', 'mlkem768x25519-sha256'],
+            },
+        }
+
+    def test_linux_checks_are_not_applicable(self):
+        result = _run_module(self._windows_report())
+        for rule_id in (
+            'pqc_openssl_mlkem_support',
+            'pqc_openssl_version',
+            'pqc_crypto_policy_profile',
+            'pqc_rpm_multisig_plugin',
+        ):
+            finding = [f for f in result['findings'] if f['rule_id'] == rule_id][0]
+            assert finding['status'] == 'not_applicable'
+
+    def test_schannel_group_and_ssh_kex_pass(self):
+        result = _run_module(self._windows_report())
+        groups = [f for f in result['findings'] if f['rule_id'] == 'pqc_windows_tls_groups']
+        ssh = [f for f in result['findings'] if f['rule_id'] == 'pqc_windows_openssh_kex']
+        assert groups[0]['status'] == 'pass'
+        assert ssh[0]['status'] == 'pass'
+
+    def test_classical_windows_certificate_fails(self):
+        result = _run_module(self._windows_report())
+        certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_windows_cert_')]
+        assert certs[0]['status'] == 'fail'
+
+
+class TestNextCryptoPolicy:
+    """Append the first installed module and keep the other subpolicies."""
+
+    def test_default_ospp_appends_pqc(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        choice = next_crypto_policy(
+            'DEFAULT:OSPP',
+            {'present': True, 'id': 'rhel', 'version_id': '9.7', 'id_like': 'fedora'},
+            ['PQ', 'PQC'],
+            False,
+        )
+        assert choice['action'] == 'apply'
+        assert choice['target'] == 'DEFAULT:OSPP:PQC'
+        assert choice['module'] == 'PQC'
+
+    def test_ready_policy_is_not_changed(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        choice = next_crypto_policy(
+            'DEFAULT',
+            {'present': True, 'id': 'rhel', 'version_id': '10.1'},
+            ['PQC'],
+            False,
+        )
+        assert choice['action'] == 'skip'
+
+    def test_fips_and_missing_module_skip(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        fips = next_crypto_policy('DEFAULT', {'id': 'rhel', 'version_id': '9.7'}, ['PQC'], True)
+        missing = next_crypto_policy('DEFAULT:OSPP', {'id': 'rhel', 'version_id': '9.7'}, [], False)
+        assert fips['action'] == 'skip'
+        assert 'FIPS' in fips['skip_reason']
+        assert missing['action'] == 'skip'
+        assert 'is installed' in missing['skip_reason']
+

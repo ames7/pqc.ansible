@@ -43,6 +43,59 @@
           {{ __pqc_cbom_result.summary.pass }} pass.
           Plan entries: {{ __pqc_cbom_result.remediation_plan | length }}.
 
+- name: "PQC Compliance: Match plan hosts to the inventory"
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Receive the remediation plan from the controller
+      ansible.builtin.set_fact:
+        remediate_from_plan_plan: "{{ hostvars['localhost'].remediate_from_plan_plan | default([]) }}"
+      when: "'localhost' in hostvars"
+
+    - name: Start host identity names empty
+      ansible.builtin.set_fact:
+        pqc_plan_identity_names: []
+
+    - name: Record names that identify this host
+      ansible.builtin.set_fact:
+        pqc_plan_identity_names: "{{ pqc_plan_identity_names + [item | lower] }}"
+      loop:
+        - "{{ inventory_hostname }}"
+        - "{{ ansible_hostname | default('') }}"
+        - "{{ ansible_fqdn | default('') }}"
+      when: item | length > 0
+
+- name: "PQC Compliance: Reject unmatched plan hosts"
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: Fail when a plan host matches nothing in the inventory
+      ansible.builtin.assert:
+        that:
+          - __pqc_unmatched | length == 0
+        fail_msg: >-
+          The remediation plan names hosts that match nothing in the inventory:
+          {{ __pqc_unmatched | join(', ') }}.
+          A plan host must equal inventory_hostname, ansible_hostname, or ansible_fqdn.
+      vars:
+        __pqc_known: >-
+          {{ groups['all'] | default([])
+             | map('extract', hostvars, 'pqc_plan_identity_names')
+             | select('defined')
+             | flatten
+             | unique
+             | list }}
+        __pqc_named: >-
+          {{ hostvars['localhost'].remediate_from_plan_plan | default([])
+             | map(attribute='hosts')
+             | flatten
+             | map('lower')
+             | unique
+             | list }}
+        __pqc_unmatched: "{{ __pqc_named | difference(__pqc_known) }}"
+
 - name: "PQC Compliance: Apply CBOM Remediation Plan"
   hosts: all
   become: true
@@ -88,8 +141,11 @@
         msg: |
           === CBOM remediation check: {{ inventory_hostname }} ===
           Crypto policy: {{ __pqc_post_policy.stdout | default('') | trim }}
+          Crypto result: {{ pqc_remediation_crypto.state | default('not run') }} {{ pqc_remediation_crypto.target | default('') }}
           SSH KEX: {{ __pqc_post_kex }}
+          SSH result: {{ pqc_remediation_sshd.state | default('not run') }} {{ pqc_remediation_sshd.kex_first | default('') }}
           nginx -t: {{ 'passed' if __pqc_post_nginx.rc == 0 else 'not applicable or failed' }}
+          nginx result: {{ pqc_remediation_nginx.state | default('not run') }}
       vars:
         __pqc_kex_lines: >-
           {{
@@ -99,3 +155,40 @@
             | list
           }}
         __pqc_post_kex: "{{ __pqc_kex_lines[0] if __pqc_kex_lines | length > 0 else 'unavailable' }}"
+
+    - name: Fail when an applied crypto-policy is not in effect
+      ansible.builtin.assert:
+        that:
+          - (__pqc_post_policy.stdout | default('') | trim) == (pqc_remediation_crypto.target | default(''))
+        fail_msg: >-
+          update-crypto-policies --show returned
+          {{ __pqc_post_policy.stdout | default('') | trim }},
+          expected {{ pqc_remediation_crypto.target | default('') }}.
+      when: (pqc_remediation_crypto.state | default('')) == 'applied'
+
+    - name: Fail when an applied SSH KEX is not in effect
+      ansible.builtin.assert:
+        that:
+          - __pqc_post_kex | lower is match('^' ~ (__pqc_kex_first | regex_escape))
+        fail_msg: >-
+          sshd -T KEX {{ __pqc_post_kex }} does not start with {{ __pqc_kex_first }}.
+      vars:
+        __pqc_kex_lines: >-
+          {{
+            __pqc_post_sshd.stdout_lines | default([])
+            | select('match', '^kexalgorithms ')
+            | map('regex_replace', '^kexalgorithms ', '')
+            | list
+          }}
+        __pqc_post_kex: "{{ __pqc_kex_lines[0] if __pqc_kex_lines | length > 0 else '' }}"
+        __pqc_kex_first: "{{ pqc_remediation_sshd.kex_first | default('') | lower }}"
+      when: (pqc_remediation_sshd.state | default('')) == 'applied'
+
+    - name: Fail when a written nginx snippet does not pass nginx -t
+      ansible.builtin.assert:
+        that:
+          - __pqc_post_nginx.rc == 0
+        fail_msg: >-
+          nginx -t failed after the TLS snippet was written.
+          {{ __pqc_post_nginx.stderr | default('') }}
+      when: (pqc_remediation_nginx.state | default('')) == 'applied'

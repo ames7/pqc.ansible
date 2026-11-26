@@ -17,3 +17,15 @@
     - not remediate_sshd_dry_run
   tags:
     - remediate_sshd_host_keys
+
+- name: Record the SSH remediation result
+  ansible.builtin.set_fact:
+    pqc_remediation_sshd:
+      state: "{{ _state | trim }}"
+      kex_first: "{{ _available_pqc_kex | default([]) | first | default('') }}"
+  vars:
+    _state: >-
+      {% if _sshd_pqc_skipped | default(true) | bool %}skipped
+      {% elif remediate_sshd_dry_run | bool %}dry_run
+      {% else %}applied
+      {% endif %}

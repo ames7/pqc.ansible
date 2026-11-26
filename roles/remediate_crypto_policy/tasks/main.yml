@@ -9,3 +9,15 @@
   when: not remediate_crypto_dry_run
   tags:
     - remediate_crypto_apply
+
+- name: Record the crypto-policy remediation result
+  ansible.builtin.set_fact:
+    pqc_remediation_crypto:
+      state: "{{ _state | trim }}"
+      target: "{{ _target_policy | default('') }}"
+  vars:
+    _state: >-
+      {% if _crypto_policy_action | default('') != 'apply' %}skipped
+      {% elif remediate_crypto_dry_run | bool %}dry_run
+      {% else %}applied
+      {% endif %}

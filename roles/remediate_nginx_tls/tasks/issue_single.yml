@@ -8,7 +8,7 @@
 - name: "Check if certificate is PQC-compliant"
   ansible.builtin.set_fact:
     _cert_needs_replacement: >-
-      {{ _current_nginx_cert.public_key_type | default('RSA') in ['RSA', 'ECC', 'DSA'] }}
+      {{ not ((_current_nginx_cert.public_key | default('')) is search('(?i)(?:ml-?kem|mlkem|kyber|sntrup|dilithium|ml-?dsa|mldsa|sphincs|slh-?dsa|falcon)')) }}
   when: _current_nginx_cert is not failed
 
 - name: "Backup existing nginx certificate: {{ _site.cert_path }}"

@@ -24,6 +24,32 @@
     validate_certs: false
   register: _vault_init_status
 
+- name: Require the unseal key directory to exist before initialization
+  ansible.builtin.stat:
+    path: "{{ vault_init_keys_dest | dirname }}"
+  register: _vault_init_keys_parent
+  when:
+    - not _vault_init_status.json.initialized
+    - vault_init_keys_dest is defined
+    - vault_init_keys_dest | length > 0
+
+- name: Refuse to initialize Vault without an off-host unseal key path
+  ansible.builtin.assert:
+    that:
+      - vault_init_keys_dest is defined
+      - vault_init_keys_dest | length > 0
+      - not (_keys_inside_config | bool)
+      - _vault_init_keys_parent.stat.isdir | default(false)
+    fail_msg: >-
+      Set vault_init_keys_dest to an existing directory outside {{ vault_config_dir }}
+      before initializing Vault. Unseal keys are not written next to the server.
+  vars:
+    _config: "{{ vault_config_dir | regex_replace('/+$', '') }}"
+    _dest: "{{ vault_init_keys_dest | default('') }}"
+    _prefix: "{{ _config ~ '/' }}"
+    _keys_inside_config: "{{ _dest == _config or _dest[: (_prefix | length)] == _prefix }}"
+  when: not _vault_init_status.json.initialized
+
 - name: Initialize Vault
   when: not _vault_init_status.json.initialized
   block:
@@ -42,7 +68,7 @@
     - name: Store init credentials securely
       ansible.builtin.copy:
         content: "{{ _vault_init_result.json | to_nice_json }}"
-        dest: "{{ vault_config_dir }}/init-keys.json"
+        dest: "{{ vault_init_keys_dest }}"
         owner: root
         group: root
         mode: "0600"
@@ -52,9 +78,8 @@
       ansible.builtin.debug:
         msg: >-
           CRITICAL: Vault initialized. Unseal keys and root token saved to
-          {{ vault_config_dir }}/init-keys.json — this file MUST be secured
-          immediately. Move keys to a secure offline location and delete this
-          file. Never store unseal keys alongside Vault in production.
+          {{ vault_init_keys_dest }}. Move that file to a secure offline
+          location and delete it from the path used for this run.
 
 - name: Check seal status
   ansible.builtin.uri:
@@ -105,7 +130,7 @@
   block:
     - name: Load init keys from disk
       ansible.builtin.slurp:
-        src: "{{ vault_config_dir }}/init-keys.json"
+        src: "{{ vault_init_keys_dest }}"
       register: _vault_init_keys_file
       no_log: true
 

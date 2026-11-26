@@ -37,10 +37,10 @@
     _parts: "{{ item.stdout.split() }}"
     _algo: "{{ _parts[-1] | regex_replace('[()]', '') }}"
     _risk: >-
-      {% if _algo in ['RSA', 'DSA'] %}quantum_vulnerable
-      {% elif _algo in ['ECDSA'] %}quantum_vulnerable
-      {% elif _algo in ['ED25519', 'Ed25519'] %}quantum_vulnerable
-      {% elif 'mlkem' in _algo | lower or 'dilithium' in _algo | lower %}quantum_safe
+      {% set _pqc = '(?:ml-?kem|mlkem|kyber|sntrup|dilithium|'
+          ~ 'ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|'
+          ~ 'frodokem|mceliece|bike|hqc)' %}
+      {% if (_algo | lower) is search(_pqc) %}quantum_safe
       {% else %}quantum_vulnerable{% endif %}
     _entry:
       path: "{{ item.item.path }}"

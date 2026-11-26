@@ -1,4 +1,24 @@
 ---
+- name: Require the organization and allowed domains
+  ansible.builtin.assert:
+    that:
+      - vault_pki_organization is defined
+      - vault_pki_organization | length > 0
+      - vault_pki_allowed_domains is defined
+      - vault_pki_allowed_domains | length > 0
+    fail_msg: >-
+      Pass vault_pki_organization and vault_pki_allowed_domains.
+      This role does not ship a demo organization or domain.
+
+- name: Apply the organization to both certificate authorities
+  ansible.builtin.set_fact:
+    vault_pki_root_organization: "{{ vault_pki_organization }}"
+    vault_pki_intermediate_organization: "{{ vault_pki_organization }}"
+
+- name: Apply the allowed domains to every PKI role
+  ansible.builtin.set_fact:
+    vault_pki_roles: "{{ vault_pki_roles | map('combine', {'allowed_domains': vault_pki_allowed_domains}) | list }}"
+
 - name: Configure Root CA PKI engine
   ansible.builtin.import_tasks: root_ca.yml
   tags:

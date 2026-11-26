@@ -180,6 +180,68 @@ def crypto_policy_ready(profile, os_release):
     return components[0] in _NATIVE_BASE_POLICIES
 
 
+_CRYPTO_MODULE_ORDER = ('PQC', 'PQ', 'TEST-PQ')
+
+
+def next_crypto_policy(profile, os_release, available_modules, fips_enabled):
+    """Return the crypto-policy change for this host.
+
+    available_modules lists installed module names such as PQC when
+    PQC.pmod exists. The first installed name in the order PQC, PQ,
+    TEST-PQ is appended. Other subpolicies stay. NO-PQ and NO-PQC are
+    removed. A policy that already enables PQC is left unchanged.
+    """
+    if fips_enabled:
+        return {
+            'action': 'skip',
+            'target': '',
+            'module': '',
+            'skip_reason': 'FIPS mode is enabled; the PQC subpolicy was not applied',
+        }
+    current = str(profile or '').strip()
+    if crypto_policy_ready(current, os_release if isinstance(os_release, dict) else {}):
+        return {
+            'action': 'skip',
+            'target': current,
+            'module': '',
+            'skip_reason': 'The active crypto-policy already enables post-quantum algorithms.',
+        }
+    installed = {}
+    for name in available_modules or []:
+        token = str(name or '').strip()
+        if token:
+            installed[token.lower()] = token
+    chosen = ''
+    for candidate in _CRYPTO_MODULE_ORDER:
+        if candidate.lower() in installed:
+            chosen = installed[candidate.lower()]
+            break
+    if not chosen:
+        return {
+            'action': 'skip',
+            'target': '',
+            'module': '',
+            'skip_reason': 'No PQC, PQ, or TEST-PQ crypto-policy module is installed on this host.',
+        }
+    kept = []
+    for part in current.split(':'):
+        token = part.strip()
+        if not token:
+            continue
+        lowered = token.lower()
+        if lowered in _NO_PQC_SUBPOLICIES or lowered in _PQC_SUBPOLICIES:
+            continue
+        kept.append(token)
+    if not kept:
+        kept.append('DEFAULT')
+    return {
+        'action': 'apply',
+        'target': ':'.join(kept + [chosen]),
+        'module': chosen,
+        'skip_reason': '',
+    }
+
+
 def kem_lists_mlkem768(algorithm_text):
     """Return True when a KEM listing contains ML-KEM-768 or an ML-KEM-768 hybrid."""
     if not algorithm_text:

@@ -17,7 +17,7 @@ compliant_1_7 := {
 			"type": "cryptographic-asset",
 			"bom-ref": "protocol/tls-1.3",
 			"name": "TLS 1.3",
-			"cryptoProperties": {"assetType": "protocol", "relatedCryptoMaterialProperties": {"relatedCryptoAssets": [{"ref": "algorithm/x25519mlkem768"}]}},
+			"cryptoProperties": {"assetType": "protocol", "protocolProperties": {"type": "tls"}, "relatedCryptoMaterialProperties": {"relatedCryptoAssets": [{"ref": "algorithm/x25519mlkem768"}]}},
 		},
 		{
 			"type": "library",
@@ -45,7 +45,7 @@ classical_1_6 := {
 			"type": "cryptographic-asset",
 			"bom-ref": "protocol/tls-1.2",
 			"name": "TLS 1.2",
-			"cryptoProperties": {"assetType": "protocol"},
+			"cryptoProperties": {"assetType": "protocol", "protocolProperties": {"type": "tls"}},
 			"properties": [{"name": "listener", "value": "nginx"}],
 		},
 		{
@@ -109,7 +109,7 @@ test_tls_protocol_without_mlkem_unknown_listener_is_manual if {
 				"type": "cryptographic-asset",
 				"bom-ref": "protocol/tls-1.2",
 				"name": "TLS 1.2",
-				"cryptoProperties": {"assetType": "protocol"},
+				"cryptoProperties": {"assetType": "protocol", "protocolProperties": {"type": "tls"}},
 			},
 		],
 	}
@@ -141,7 +141,7 @@ test_classical_kex_algorithm_with_ssh_context_maps_to_remediate_sshd if {
 				"bom-ref": "algo/kex",
 				"name": "curve25519-sha256",
 				"cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "key-agree"}},
-				"properties": [{"name": "service", "value": "sshd"}],
+				"properties": [{"name": "pqc:service", "value": "ssh"}],
 			},
 		],
 	}
@@ -261,6 +261,93 @@ test_rhel10_rpm_passes_without_pqrpm if {
 
 test_empty_components_yields_no_findings if {
 	result := cbom.findings with input as {"components": []}
+	count(result) == 0
+}
+
+test_https_property_does_not_select_nginx if {
+	cbom_https := {
+		"components": [
+			{
+				"type": "cryptographic-asset",
+				"bom-ref": "protocol/tls-1.2",
+				"name": "TLS 1.2",
+				"cryptoProperties": {"assetType": "protocol", "protocolProperties": {"type": "tls"}},
+				"properties": [{"name": "url", "value": "https://app.example.com"}],
+			},
+		],
+	}
+	result := [f |
+		some f in cbom.findings with input as cbom_https
+		f.rule_id == "pqc_cbom_protocol_mlkem"
+		f.status == "fail"
+	]
+	count(result) == 1
+	result[0].remediation.role == "configure_tls13"
+}
+
+test_ssh_protocol_component_maps_to_remediate_sshd if {
+	cbom_ssh_service := {
+		"metadata": {"component": {"name": "web01"}},
+		"components": [
+			{
+				"type": "cryptographic-asset",
+				"bom-ref": "protocol/ssh",
+				"name": "SSH service (sshd)",
+				"cryptoProperties": {"assetType": "protocol", "protocolProperties": {"type": "ssh"}},
+				"properties": [
+					{"name": "pqc:algorithms", "value": "curve25519-sha256"},
+					{"name": "pqc:service", "value": "ssh"},
+				],
+			},
+		],
+	}
+	result := [f |
+		some f in cbom.findings with input as cbom_ssh_service
+		f.rule_id == "pqc_cbom_ssh_kex"
+		f.status == "fail"
+	]
+	count(result) == 1
+	result[0].remediation.role == "remediate_sshd"
+}
+
+test_crypto_policy_default_ospp_maps_to_remediate_crypto_policy if {
+	cbom_policy := {
+		"metadata": {"component": {"name": "web01"}},
+		"properties": [{"name": "rhel:crypto-policy:profile", "value": "DEFAULT:OSPP"}],
+		"components": [],
+	}
+	result := [f |
+		some f in cbom.findings with input as cbom_policy
+		f.rule_id == "pqc_cbom_crypto_policy"
+	]
+	count(result) == 1
+	result[0].status == "fail"
+	result[0].remediation.role == "remediate_crypto_policy"
+}
+
+test_missing_crypto_policy_property_adds_no_finding if {
+	result := [f |
+		some f in cbom.findings with input as classical_1_6
+		f.rule_id == "pqc_cbom_crypto_policy"
+	]
+	count(result) == 0
+}
+
+test_dh_inside_another_word_is_not_a_classical_kex if {
+	cbom_word := {
+		"components": [
+			{
+				"type": "cryptographic-asset",
+				"bom-ref": "algo/adhoc",
+				"name": "adhoc-kex",
+				"cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "key-agree"}},
+			},
+		],
+	}
+	result := [f |
+		some f in cbom.findings with input as cbom_word
+		f.rule_id == "pqc_cbom_algorithm_kex"
+	]
 	count(result) == 0
 }
 

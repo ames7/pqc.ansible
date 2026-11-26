@@ -16,7 +16,11 @@
         that:
           - vault_addr is defined and vault_addr | length > 0
           - vault_token is defined and vault_token | length > 0
-        fail_msg: "Provide vault_addr and vault_token via extra vars"
+          - vault_pki_organization is defined and vault_pki_organization | length > 0
+          - vault_pki_allowed_domains is defined and vault_pki_allowed_domains | length > 0
+        fail_msg: >-
+          Provide vault_addr, vault_token, vault_pki_organization, and
+          vault_pki_allowed_domains via extra vars.
 
   roles:
     - role: pqc.ansible.vault_pki_setup
