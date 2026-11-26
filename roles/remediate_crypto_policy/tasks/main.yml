@@ -6,7 +6,7 @@
 
 - name: Apply PQC-ready crypto policy
   ansible.builtin.import_tasks: apply.yml
-  when: not remediate_crypto_dry_run
+  when: not (remediate_crypto_dry_run | bool)
   tags:
     - remediate_crypto_apply
 

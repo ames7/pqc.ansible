@@ -8,7 +8,7 @@
   ansible.builtin.import_tasks: replace.yml
   when:
     - remediate_cert_targets | length > 0
-    - not remediate_cert_dry_run
+    - not (remediate_cert_dry_run | bool)
   tags:
     - remediate_cert_replace
 

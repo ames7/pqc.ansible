@@ -58,4 +58,4 @@
     msg: >-
       Found {{ _non_pqc_certs | length }} non-PQC-compliant certificate(s)
       across {{ remediate_cert_scan_paths | join(', ') }}.
-      {% if remediate_cert_dry_run %}DRY RUN — no changes will be made.{% endif %}
+      {% if remediate_cert_dry_run | bool %}DRY RUN — no changes will be made.{% endif %}

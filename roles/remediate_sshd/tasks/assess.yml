@@ -55,4 +55,4 @@
       {% if _sshd_pqc_skipped %}
       Skipped: OpenSSH does not advertise a supported PQC KEX algorithm.
       {% endif %}
-      {% if remediate_sshd_dry_run %}DRY RUN — no changes will be made.{% endif %}
+      {% if remediate_sshd_dry_run | bool %}DRY RUN — no changes will be made.{% endif %}

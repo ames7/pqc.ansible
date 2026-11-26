@@ -7,7 +7,7 @@
       total_scanned: "{{ _cert_files_found.files | length }}"
       non_pqc_found: "{{ _non_pqc_certs | length }}"
       replaced: "{{ _remediation_results | default([]) | length }}"
-      dry_run: "{{ remediate_cert_dry_run }}"
+      dry_run: "{{ remediate_cert_dry_run | bool }}"
       results: "{{ _remediation_results | default([]) }}"
       skipped_self_signed: >-
         {{ _non_pqc_certs | selectattr('is_self_signed', 'eq', true) | list | length }}

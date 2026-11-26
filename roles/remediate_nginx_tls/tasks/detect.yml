@@ -72,4 +72,4 @@
     msg: >-
       nginx {{ 'installed' if _nginx_installed else 'not installed' }}.
       Found {{ _nginx_ssl_sites | length }} SSL-enabled site(s).
-      {% if remediate_nginx_dry_run %}DRY RUN — no changes will be made.{% endif %}
+      {% if remediate_nginx_dry_run | bool %}DRY RUN — no changes will be made.{% endif %}

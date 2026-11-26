@@ -45,20 +45,51 @@
       id_like: "{{ _like_raw | trim | regex_replace('^\"|\"$', '') }}"
       version_id: "{{ _version_raw | trim | regex_replace('^\"|\"$', '') }}"
 
-- name: Check which PQC crypto-policy modules are installed
+- name: Check the crypto-policy module directory
   ansible.builtin.stat:
-    path: "/usr/share/crypto-policies/policies/modules/{{ item }}.pmod"
-  loop:
-    - PQC
-    - PQ
-    - TEST-PQ
-  register: _pqc_module_stats
+    path: /usr/share/crypto-policies/policies/modules
+  register: _pqc_module_dir
+
+- name: Find installed PQC crypto-policy modules
+  ansible.builtin.find:
+    paths: /usr/share/crypto-policies/policies/modules
+    patterns:
+      - PQC.pmod
+      - PQ.pmod
+      - TEST-PQ.pmod
+    file_type: file
+  register: _pqc_module_files
+  when: _pqc_module_dir.stat.isdir | default(false)
+
+- name: Record installed PQC crypto-policy module names
+  ansible.builtin.set_fact:
+    _installed_pqc_modules: "{{ _names }}"
+  vars:
+    _files: "{{ _pqc_module_files.files | default([]) }}"
+    _names: >-
+      {{
+        _files
+        | map(attribute='path')
+        | map('basename')
+        | map('splitext')
+        | map('first')
+        | list
+      }}
+
+- name: Show installed PQC crypto-policy modules
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        'Installed crypto-policy modules: ' ~ (_installed_pqc_modules | join(', '))
+        if (_installed_pqc_modules | length) > 0
+        else 'No PQC, PQ, or TEST-PQ crypto-policy module is installed.'
+      }}
 
 - name: Select the crypto-policy this host can apply
   pqc.ansible.select_crypto_policy:
     profile: "{{ _current_crypto_policy.stdout | trim }}"
     os_release: "{{ _crypto_os_release }}"
-    available_modules: "{{ _pqc_module_stats.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+    available_modules: "{{ _installed_pqc_modules }}"
     fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
   register: _policy_choice
 
@@ -90,4 +121,4 @@
       {% if _crypto_policy_skip_reason | length > 0 %}
       Skipped: {{ _crypto_policy_skip_reason }}
       {% endif %}
-      {% if remediate_crypto_dry_run %}DRY RUN — no changes will be made.{% endif %}
+      {% if remediate_crypto_dry_run | bool %}DRY RUN — no changes will be made.{% endif %}

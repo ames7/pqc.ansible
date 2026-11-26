@@ -10,7 +10,7 @@
     - _nginx_installed
     - _nginx_ssl_sites | length > 0
     - remediate_nginx_replace_certs | bool
-    - not remediate_nginx_dry_run
+    - not (remediate_nginx_dry_run | bool)
   tags:
     - remediate_nginx_certs
 
