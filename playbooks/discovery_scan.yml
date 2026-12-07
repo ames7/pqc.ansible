@@ -2,4 +2,4 @@
   hosts: all
   become: true
   roles:
-    - crypto_posture_snapshot
+    - pqc.ansible.crypto_posture_snapshot
