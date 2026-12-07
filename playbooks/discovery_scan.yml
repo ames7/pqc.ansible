@@ -1,0 +1,5 @@
+- name: PQC cryptographic posture discovery
+  hosts: all
+  become: true
+  roles:
+    - pqc.ansible.crypto_posture_snapshot
